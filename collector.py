@@ -371,29 +371,31 @@ def ih():
 
 def ih_api(key):
     """홈페이지에 접속되지 않는 곳(공유용 사이트)에서 쓰는 인천도시공사 공식 API. data.go.kr 15149725 활용신청이 필요하다."""
-    out, n, today = [], 0, date.today()
-    for page in range(1, 8):
-        q = urllib.parse.urlencode({"serviceKey": urllib.parse.unquote(key), "pageNo": page, "numOfRows": 30,
+    out, n, today = {}, 0, date.today()
+    for page in range(1, 11):                        # 오래된 글부터 주므로 끝까지 읽는다
+        q = urllib.parse.urlencode({"serviceKey": urllib.parse.unquote(key), "pageNo": page, "numOfRows": 30, "sj": "모집",
                                     "startCrtrYmd": today - timedelta(days=180), "endCrtrYmd": today})
         try:
             res = json.loads(fetch("https://apis.data.go.kr/B552831/ih_v2/slls-posts_v2?" + q))
             res = res.get("response", res)
-            posts, last = res["body"].get("posts") or [], int(res["body"].get("totalPageNo") or 1)
+            posts, total = res["body"].get("posts") or [], int(res["body"]["totalCount"])
         except urllib.error.HTTPError as e:
             raise ParseError("iH API: 활용신청이 아직 반영되지 않았습니다" if e.code in (401, 403) else f"iH API: 오류 {e.code}") from None
         except (ValueError, KeyError, AttributeError, TypeError):
             raise ParseError("iH API: 응답 형식이 바뀌었습니다") from None
         for x in posts:
             n += 1
-            title, link, sale = text(x.get("sj") or ""), html.unescape(x.get("link") or ""), "분양" in (x.get("seNm") or "")
-            m = re.search(r"msg_seq=(\d+)", link)
-            if m and is_housing(title):
-                out.append(notice("ih", ("s" if sale else "r") + m[1], "iH 인천도시공사", title,
+            title, link = text(x.get("sj") or ""), html.unescape(x.get("link") or "")
+            home = "bcd=sale_lease" in link           # 분양 게시판. 같은 공고가 일반 게시판(notice)에도 올라오면 이쪽만 남긴다
+            sale, m = home or "분양" in (x.get("seNm") or ""), re.search(r"msg_seq=(\d+)", link)
+            same = (title, day(x.get("crtYmd")))
+            if m and is_housing(title) and re.search(r"모집", title) and re.search(r"주택|아파트|입주자|임차인", title) and "공모" not in title and (home or same not in out):
+                out[same] = (notice("ih", ("s" if home else "r") + m[1], "iH 인천도시공사", title,
                                   sale_kind(title) if sale else "공공임대", sub="분양" if sale else rent_type(title),
                                   sido="인천", posted=day(x.get("crtYmd")), url=urllib.parse.urljoin("https://www.ih.co.kr/", link)))
-        if page >= last:
+        if page * 30 >= total:
             break
-    return need(out, n, "iH")
+    return need(list(out.values()), n, "iH")
 
 
 # ---------- 마이홈 공식 API (선택: 인증키 필요) ----------
