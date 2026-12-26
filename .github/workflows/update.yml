@@ -1,0 +1,77 @@
+name: 자료 모으기
+on:
+  schedule:
+    - cron: "23 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: update
+jobs:
+  # 바깥 자료를 읽는 일. 저장소를 고치거나 사이트를 올릴 권한이 없다
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions:
+      contents: read
+    env:
+      TZ: Asia/Seoul
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data
+          key: board-${{ github.run_id }}
+          restore-keys: board-
+      - run: pip install --quiet --require-hashes --only-binary=:all: -r requirements.txt
+      - run: python publish.py --minutes 50
+        env:
+          BOARD_KEY: ${{ secrets.BOARD_KEY }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: data
+          key: board-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+  # 만들어진 화면을 올리는 일. 인증키를 보지 못한다
+  deploy:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.page.outputs.page_url }}
+    steps:
+      - id: page
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+  # 60일 동안 저장소에 변화가 없으면 예약 실행이 꺼지므로 한 달에 한 번 표시를 남긴다
+  keep:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          month=$(date +%Y-%m)
+          if [ "$(cat alive.txt 2>/dev/null)" != "$month" ]; then
+            echo "$month" > alive.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add alive.txt
+            git commit -m "예약 유지 $month [skip ci]"
+            git push
+          fi
