@@ -1,0 +1,154 @@
+"""공유용 정적 사이트 만들기: 공개 자료를 모아 site/ 에 쓴다. 개인 정보와 키는 쓰지 않는다.
+
+    python publish.py [--out site] [--no-collect] [--minutes 45]
+공공데이터포털 키는 환경변수 BOARD_KEY 로만 받고(없어도 됨) 어떤 파일에도 남기지 않는다."""
+import argparse
+import gzip
+import json
+import os
+import re
+import shutil
+import sqlite3
+import threading
+import time
+from datetime import date, datetime
+from pathlib import Path
+
+import app
+import collector
+import commute
+import docs
+import market
+import news
+import regions
+import results
+import rulesup
+
+ROOT = Path(__file__).resolve().parent
+MINE = re.compile(r"ODsay|네이버 지도|^뉴스|^LH 임대 신청현황|^성남")          # 개인 직장까지의 이동 계산과 싣지 않는 출처의 상태는 빼 둔다
+KEY = os.environ.pop("BOARD_KEY", "").strip()      # 읽자마자 지워 문서를 읽는 별도 프로세스에 넘어가지 않게 한다
+
+# 누구나 보는 사이트이므로 다시 싣거나 자동으로 받아도 되는지 확인되지 않은 것은 모으지 않는다
+news.FEEDS.clear()                                 # 언론사 RSS 는 개인 구독용. 정부 보도자료만 싣는다
+news.RANKS.clear()
+docs.SKIP.add("apply.lh.or.kr")                    # LH 는 첨부파일 자동 수집을 막아 두었다. 원문 링크만 싣는다
+results.lh_list = lambda *a: []
+_load = app.load_config
+
+
+def _with_key():
+    cfg = _load()
+    cfg["keys"]["myhome"] = cfg["keys"]["myhome"] or KEY
+    return cfg
+
+
+app.load_config = _with_key
+
+
+def seed(store):
+    """빈 저장소면 함께 올린 공개 자료(seed.db.gz)로 시작한다."""
+    f = ROOT / "seed.db.gz"
+    if not f.exists() or store.q("select 1 from notices limit 1"):
+        return
+    raw = app.DATA / "seed.db"
+    raw.write_bytes(gzip.decompress(f.read_bytes()))
+    src = sqlite3.connect(f"file:{raw.as_posix()}?mode=ro", uri=True)
+    with store.lock, store.db:
+        for t in ("notices", "results", "geo", "trades", "market", "docs", "days", "facts"):
+            rows = src.execute(f"select * from {t}").fetchall()
+            if rows:
+                store.db.executemany(f"insert or ignore into {t} values({','.join('?' * len(rows[0]))})", rows)
+    src.close()
+    raw.unlink()
+
+
+def collect(store, m, minutes):
+    """정한 시간 안에서 모은다. 한 갈래가 늦어도 모은 데까지 싣는다."""
+    end, w = time.monotonic() + minutes * 60, app.Worker(store)
+
+    def prices():
+        try:
+            while app.load_config()["keys"]["myhome"] and time.monotonic() < end and m.turn():
+                pass
+        except (market.Apply, market.Quota, ValueError) as e:
+            print("시세 멈춤:", type(e).__name__, flush=True)
+    jobs = [threading.Thread(target=f, daemon=True) for f in (w.run, w.run_rules, prices)]      # run_rules 가 뉴스도 모은다
+    for j in jobs:
+        j.start()
+    for j in jobs:
+        j.join(max(1, end - time.monotonic()))
+
+
+def export(store, m, out):
+    m.renew()                                             # "tops": 면적별 순위
+    data, now = out / "data", datetime.now().isoformat(timespec="minutes")
+    if out.exists():
+        shutil.rmtree(out)
+    shutil.copytree(ROOT / "web", out)
+    (data / "m").mkdir(parents=True)
+
+    def put(name, x):
+        (data / f"{name}.json").write_text(json.dumps(x, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    items = app.build(store, [])
+    if not items:
+        raise SystemExit("모은 공고가 없어 사이트를 바꾸지 않습니다")
+    for n in items:
+        n.update(star=False, mine=None, people=[], files=[f for f in n["files"] if f.get("url")] if n["status"] != "마감" else [])
+        n["sites"]["list"] = [{k: s[k] for k in ("name", "lat", "lon", "how")} for s in n["sites"]["list"]]
+    put("notices", {"at": now, "notices": items})
+    put("news", app.news_view(store))
+    put("regions", {"tree": regions.TREE, "gu": regions.GU})
+    put("codes", {"list": [{"k": k, "now": new, "old": old} for k, (new, old) in market.CODES.items()],
+                  "split": {"names": market.SPLIT, "yeongjong": regions.YEONGJONG.pattern, "geomdan": regions.GEOMDAN.pattern}})
+    have, over = {k: (at, json.loads(b)) for k, at, b in store.q("select k,at,body from market")}, {}
+    for i, k in enumerate(market.CODES):
+        if k not in have:
+            continue
+        at, body = have[k]
+        span = market.months(12)
+        if len(m.lack(k, market.months(120))) < 4:            # 이번 달 다시 받을 몫만 남았으면 10년 치가 있는 지역
+            span = market.months(120)
+        rows = list(m.deals(k, span))
+        over[k] = {"p84": body["p84"], "n": body["n"], "top": (market.first(body)[1] or {}).get("name")}
+        put(f"m/{i}", {"at": at, "months": len(span), "from": span[-1], **body, "area": market.first(body)[0], "apts": {t["key"]: market.trades_of(t, rows) for v in body["tops"].values() for t in v["list"]}})
+    put("market", {"regions": over})
+    src = [dict(zip(("name", "ok_at", "tried_at", "count", "error"), r)) for r in store.q("select name,ok_at,tried_at,count,error from sources order by name") if not MINE.search(r[0])]
+    put("status", {"at": now, "news": now, "sources": src, "rules": {"busy": False, "step": "", "error": "", "at": rulesup.load(app.RULES).get("at")}})
+    leak(out)
+    print(f"공고 {len(items)}건, 시세 {len(over)}곳, {sum(f.stat().st_size for f in out.rglob('*') if f.is_file()) / 1e6:.1f}MB")
+
+
+def leak(out):
+    """인증키가 화면 파일에 조금이라도 섞였으면 올리지 않는다."""
+    text = "".join(f.read_text(encoding="utf-8") for f in out.rglob("*") if f.is_file())
+    if any(v in text for v in app.variants(app.load_config()["keys"]["myhome"])):
+        shutil.rmtree(out)
+        raise SystemExit("인증키가 섞여 사이트를 만들지 않았습니다")
+
+
+def main():
+    a = argparse.ArgumentParser()
+    a.add_argument("--out", default=str(ROOT / "site"))
+    a.add_argument("--no-collect", action="store_true")
+    a.add_argument("--minutes", type=float, default=45)
+    a = a.parse_args()
+    if os.environ.get("GITHUB_ACTIONS"):
+        for v in app.variants(KEY):
+            print(f"::add-mask::{v}", flush=True)         # 공개되는 실행 기록에서 가린다
+    store = app.Store(app.DATA / "board.db")
+    m = market.Market(store, lambda: app.load_config()["keys"]["myhome"])
+    seed(store)
+    pause = app.DATA / "geo-pause.txt"                 # 지도 서비스가 거절했으면 쉬는 시간을 지킨다
+    if pause.exists():
+        commute.paused_until = float(pause.read_text(encoding="utf-8"))
+    if not a.no_collect:
+        collect(store, m, a.minutes)
+    export(store, m, Path(a.out))
+    with store.lock:
+        store.db.commit()
+        store.db.execute("pragma wal_checkpoint")
+    os._exit(0)                      # 늦게 끝나는 수집 갈래를 기다리지 않는다
+
+
+if __name__ == "__main__":
+    main()
