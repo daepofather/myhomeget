@@ -30,7 +30,7 @@ jobs:
           path: data
           key: board-${{ github.run_id }}
           restore-keys: board-
-      - run: pip install --quiet --require-hashes --only-binary=:all: -r requirements.txt
+      - run: 'pip install --quiet --require-hashes --only-binary=:all: -r requirements.txt'
       - run: python publish.py --minutes 50
         env:
           BOARD_KEY: ${{ secrets.BOARD_KEY }}
