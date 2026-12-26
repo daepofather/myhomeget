@@ -843,12 +843,13 @@ function renderDash() {
   ].filter(Boolean));
   if (open && $(".read")) $(".read").open = true;
   renderFind();
-}function renderPolicy() {
+}
+function renderPolicy() {
   const redo = () => { policyMore = 50; localStorage.setItem("policy1", JSON.stringify(G)); renderPolicy(); };
-  const source = (a, k) => !k || isGov(a) === (k === "gov"), q = $("#p-text").value.trim().toLowerCase();
+  const source = (a, k) => !k || (SHARE ? a.press === k : isGov(a) === (k === "gov")), q = $("#p-text").value.trim().toLowerCase();
   const base = policies.filter((a) => source(a, G.from));
   $("#p-topic").replaceChildren(...topics.map((t) => chip(t, G.topic.includes(t), () => { G.topic = G.topic.includes(t) ? G.topic.filter((x) => x !== t) : [...G.topic, t]; redo(); }, el("small", {}, base.filter((a) => a.topics.includes(t)).length))));
-  $("#p-from").replaceChildren(...[["", "전체"], ["gov", "정부 발표"], ["press", "언론 기사"]].filter(([k]) => !SHARE || k !== "press").map(([k, name]) => chip(name, G.from === k, () => { G.from = k; redo(); }, el("small", {}, policies.filter((a) => source(a, k)).length))));
+  $("#p-from").replaceChildren(...[["", "전체"], ...(SHARE ? offices.map((o) => [o, o]) : [["gov", "정부 발표"], ["press", "언론 기사"]])].map(([k, name]) => chip(name, G.from === k, () => { G.from = k; redo(); }, el("small", {}, policies.filter((a) => source(a, k)).length))));
   $("#p-all").onclick = () => { G.topic = []; redo(); };
   const list = base.filter((a) => (!G.topic.length || a.topics.some((t) => G.topic.includes(t))) && (!q || `${a.title} ${a.press}`.toLowerCase().includes(q))).sort(byNew), shown = list.slice(0, policyMore);
   const months = [...new Set(shown.map((a) => a.at.slice(0, 7)))];
@@ -880,6 +881,12 @@ function look(m) {
 }
 for (const k of ["cal", "list"]) $("#as-" + k).onclick = () => look(k);
 look(mode);
+if (SHARE) { // 공유용은 정부 발표만 있어 정책 화면 하나로 합친다
+  $("#policy .content").prepend($("#n-top"), $("#n-policy"), $("#n-supply"));
+  $("#p-dash .head").append(el("button", { type: "button", onclick: () => $("#n-top").scrollIntoView() }, "발표 TOP 5 보기 ↓"));
+  if (view === "news") view = "policy";
+  if (G.from === "gov") G.from = "";
+}
 $("#n-text").oninput = () => { newsMore = 50; renderNews(); };
 show(view);
 

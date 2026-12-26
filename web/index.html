@@ -22,7 +22,7 @@
 
 <header>
   <h1>내집마련</h1>
-  <nav aria-label="화면"><button type="button" id="go-board" aria-pressed="true">공고</button><button type="button" id="go-news" aria-pressed="false">발표</button><button type="button" id="go-policy" aria-pressed="false">정책</button><button type="button" id="go-market" aria-pressed="false">시세</button></nav>
+  <nav aria-label="화면"><button type="button" id="go-board" aria-pressed="true">공고</button><button type="button" id="go-news" aria-pressed="false" hidden>발표</button><button type="button" id="go-policy" aria-pressed="false">정책</button><button type="button" id="go-market" aria-pressed="false">시세</button></nav>
   <p id="state" role="status"></p>
   <button id="refresh">새로고침</button>
   <button id="do-lock" hidden>잠그기</button>
@@ -49,10 +49,10 @@
     <section id="n-top" class="top" aria-labelledby="n-top-title" hidden>
       <div class="head"><h2 id="n-top-title">주요 발표 TOP 5</h2><span class="hint" id="n-top-at"></span></div>
       <ol id="n-top-list"></ol>
-      <p class="hint">최근 한 달 정부 발표 가운데 집 구하기와의 관련성, 최신 여부로 자동 선정합니다. 필터와는 상관없습니다.</p>
+      <p class="hint">최근 한 달 정부 발표 가운데 집 구하기와의 관련성, 최신 여부로 자동 선정합니다. 필터는 아래 목록에만 적용됩니다.</p>
     </section>
     <section id="n-policy" class="top" aria-labelledby="n-policy-title" hidden>
-      <div class="head"><h2 id="n-policy-title">정책 발표 TOP 5</h2><button type="button" class="text" id="more-policy">정책 모두 보기</button></div>
+      <div class="head"><h2 id="n-policy-title">정책 발표 TOP 5</h2><button type="button" class="text" id="more-policy" hidden>정책 모두 보기</button></div>
       <ol id="n-policy-list"></ol>
       <p class="hint">대출·금융, 규제지역·거래, 세금·공시가격 주제의 정부 발표를 최근 한 달에서 자동 선정합니다.</p>
     </section>
@@ -81,8 +81,8 @@
         <div class="chips" id="p-topic" role="group" aria-label="주제"></div>
       </section>
       <section>
-        <h3>출처</h3>
-        <div class="chips" id="p-from" role="group" aria-label="출처"></div>
+        <h3>부처</h3>
+        <div class="chips" id="p-from" role="group" aria-label="부처"></div>
       </section>
     </details>
   </aside>
