@@ -49,6 +49,8 @@ def office(name, full=False):
 
 
 news.office = office
+if KEY:                                            # 홈페이지는 해외 서버에서 열리지 않아 공식 API 로 받는다
+    collector.SOURCES["iH 인천"] = lambda: collector.ih_api(KEY)
 _load = app.load_config
 
 
