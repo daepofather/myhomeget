@@ -75,6 +75,7 @@ class Store:
                         "results(id text primary key, posted text, body text not null, units text)",              # 임대 과거 경쟁률
                         "geo(q text primary key, at text not null, body text)",                                    # 검색어 → 좌표(못 찾으면 null)
                         "trips(k text primary key, at text not null, body text not null)",                         # 좌표·직장·교통수단 → 거리와 시간
+                        "fails(id text primary key, at text not null)",                                            # 상세·공고문을 읽지 못한 때
                         "mine(id text primary key, at text not null, step text, who text, memo text)"):             # 내 신청 기록
                 self.db.execute("create table if not exists " + sql)
 
@@ -99,6 +100,7 @@ class Store:
                     # 내용이 바뀐 공고(정정 등)는 상세를 다시 읽는다
                     if old[0] != body:
                         self.db.execute("update notices set detail_at=null where id=?", (n["id"],))
+                        self.db.execute("delete from fails where id in (?,?)", (n["id"], "doc:" + n["id"]))
                     self.db.execute("update notices set body=?, last_seen=? where id=?", (body, now, n["id"]))
 
 
@@ -253,8 +255,16 @@ class Worker:
         rows = self.store.q(f"select id,body,detail from notices where {where}")
         return [(i, json.loads(b), json.loads(d) if d else {}) for i, b, d in rows]
 
+    def _failed(self, what=None):
+        """읽지 못한 것을 적어 두거나, 적어 둔 것을 {id: 아직 쉬는 중인지}로 돌려준다. 열리지 않는 사이트에 매번 다시 묻지 않는다."""
+        if what:
+            return self.store.x("insert or replace into fails values(?,?)", what, datetime.now().isoformat(timespec="seconds"))
+        lately = (datetime.now() - timedelta(hours=8)).isoformat(timespec="seconds")
+        return {i: at > lately for i, at in self.store.q("select id,at from fails")}
+
     def _details(self):
-        todo = sorted(((i, n) for i, n, _ in self._todo("detail_at is null")), key=lambda t: t[1]["sido"] not in NEAR)
+        bad = self._failed()
+        todo = sorted(((i, n) for i, n, d in self._todo("detail_at is null") if i not in bad or not bad[i] and status(n, d)[0] != "마감"), key=lambda t: t[1]["sido"] not in NEAR)
         done = [0]
 
         def one(t):
@@ -264,6 +274,7 @@ class Worker:
                 self.store.x("update notices set detail=?, detail_at=? where id=?", json.dumps(d, ensure_ascii=False),
                              datetime.now().isoformat(timespec="seconds"), i)
             except Exception as e:  # 다음 수집 때 다시 시도한다
+                self._failed(i)
                 print("상세 실패", i, repr(e)[:150], flush=True)
             done[0] += 1
             self.step = f"상세 읽는 중 {done[0]}/{len(todo)}"
@@ -279,7 +290,7 @@ class Worker:
         have = {r[0]: r[1:] for r in self.store.q("select id,at,files,read,version from docs")}
         at = dict(self.store.q("select id,detail_at from notices"))
         star = {r[0] for r in self.store.q("select id from notices where star=1 union select id from mine")}
-        todo = []
+        todo, bad = [], self._failed()
         for i, n, d in self._todo("detail_at is not null"):
             row = have.get(i)
             st, _, end = status(n, d)
@@ -290,7 +301,7 @@ class Worker:
                 continue
             files = json.loads(row[1]) if row else []
             fetch = not row or row[0] < at[i] or (row[0] < retry and not any(f.get("saved") for f in files))
-            if fetch or (row[3] != docs.VERSION and docs.gap(d.get("units") or [])):
+            if not bad.get("doc:" + i) and (fetch or (row[3] != docs.VERSION and docs.gap(d.get("units") or []))):
                 todo.append((i, n, d, () if fetch else files))
         todo.sort(key=lambda t: t[1]["sido"] not in NEAR)
         done = [0]
@@ -306,6 +317,7 @@ class Worker:
                              i, datetime.now().isoformat(timespec="seconds"), json.dumps(files, ensure_ascii=False),
                              json.dumps(got, ensure_ascii=False) if got else None, docs.VERSION)
             except Exception as e:  # 다음 수집 때 다시 시도한다
+                self._failed("doc:" + i)
                 print("공고문 실패", i, repr(e)[:150], flush=True)
             done[0] += 1
             self.step = f"공고문 받는 중 {done[0]}/{len(todo)}"
@@ -661,7 +673,7 @@ def status(n, d):
 
 
 def norm(t):
-    t = re.sub(r"\[?\(?(정정|수정|재)\s?공고\)?\]?|\[정정\]|\(제?\s?20\d\d[^)]*\)|\[[^\]]*지역본부\]", "", t)
+    t = re.sub(r"\[?\(?(정정|수정|재)\s?공고\)?\]?|\[정정\]|\(제?\s?20\d\d[^)]*\)", "", t)
     return re.sub(r"[^0-9A-Za-z가-힣ⅠⅡⅢ]", "", t)
 
 
@@ -763,8 +775,13 @@ def build(store, people):
     for r in sorted(recs, key=lambda r: r[0]["source"] == "myhome"):
         n, d = r[0], r[1]
         mg = n["id"].split(":")[1] if n["source"] == "ah1" else d.get("manage_no")
-        keys[n["id"]] = k = keys.get(n.get("twin")) or mg or n["agency"] + norm(n["title"])
+        keys[n["id"]] = k = keys.get(n.get("twin")) or mg or re.sub(r"^(?:GH|SH|iH)\s+", "", n["agency"]) + norm(n["title"])
         groups.setdefault(k, []).append(r)
+    for r in recs:                      # 제목까지 바뀐 정정 공고도 앞 공고와 묶어 옛 일정이 따로 남지 않게 한다
+        old, k = keys.get(r[0].get("before")), keys[r[0]["id"]]
+        if old and old != k and old in groups:
+            groups[k] += groups.pop(old)
+            keys = {i: k if v == old else v for i, v in keys.items()}
 
     out, fresh = [], (datetime.now() - timedelta(days=3)).isoformat()
     for g in groups.values():

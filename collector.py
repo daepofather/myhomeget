@@ -392,7 +392,8 @@ def ih_api(key):
             if m and is_housing(title) and re.search(r"모집", title) and re.search(r"주택|아파트|입주자|임차인", title) and "공모" not in title and (home or same not in out):
                 out[same] = (notice("ih", ("s" if home else "r") + m[1], "iH 인천도시공사", title,
                                   sale_kind(title) if sale else "공공임대", sub="분양" if sale else rent_type(title),
-                                  sido="인천", posted=day(x.get("crtYmd")), url=urllib.parse.urljoin("https://www.ih.co.kr/", link)))
+                                  sido="인천", posted=day(x.get("crtYmd")),
+                                  url=urllib.parse.urljoin("https://www.ih.co.kr/", link)))
         if page * 30 >= total:
             break
     return need(list(out.values()), n, "iH")
@@ -439,6 +440,8 @@ def myhome(key):
                                       end=day(x.get("endDe")), result=day(x.get("przwnerPresnatnDe")),
                                       url=x.get("url") or x.get("pcUrl"), twin=f"lh:{lh[1]}" if lh else None)
                 n["inline"] = {"units": [], "areas": [], "complexes": [], "price_label": "분양가"}
+                if x.get("beforePblancId"):
+                    n["before"] = f"myhome:{x['beforePblancId']}"      # 이 공고가 대신하는 앞 공고
             d = n["inline"]
             won = lambda v: round(float(v) / 10000) if v and float(v) else None
             price = sum(float(x.get(k) or 0) for k in ("enty", "prtpay", "surlus")) if kind == "공공분양" else 0
@@ -624,7 +627,8 @@ def _detail_board(n, h):
                   r"(20\d\d\.\s?\d{1,2}\.\s?\d{1,2})[^~|]{0,20}~\s*(?:(20\d\d)\.\s?)?(\d{1,2})\.\s?(\d{1,2})", p)
     if m:
         a = day(m[1])
-        b = "%s-%02d-%02d" % (m[2] or a[:4], int(m[3]), int(m[4]))
+        year = m[2] or int(a[:4]) + (int(m[3]) < int(a[5:7]))          # 해를 적지 않고 12월에서 1월로 넘어가는 기간
+        b = "%s-%02d-%02d" % (year, int(m[3]), int(m[4]))
         if a <= b and (not n.get("posted") or a >= n["posted"]) and int(m[3]) <= 12:
             d["start"], d["end"] = a, b
     return d

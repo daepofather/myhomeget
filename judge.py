@@ -6,6 +6,7 @@
 
 level: ok(신청 가능) / warn(조건부·2순위) / no(신청 어려움) / need(정보 필요) / info(공고문 확인)
 """
+import re
 from datetime import date
 from statistics import median
 
@@ -31,11 +32,17 @@ def months(a, b):
     return (b.year - a.year) * 12 + b.month - a.month - (b.day < a.day)
 
 
+def same_city(typed, city):
+    """직접 적은 거주 시·군이 공고의 시·군과 같은지. ‘수원’, ‘수원시 영통구’도 수원시로 본다."""
+    t = (typed or "").split()
+    return bool(t) and (t[0] == city or t[0] == re.sub("[시군]$", "", city))
+
+
 def local(p, n):
     """'해당지역' / '기타지역' / None(신청 불가 지역)"""
     s, c = n.get("sido"), n.get("city")
     if p.get("sido") == s:
-        if s in ("경기", "전북", "충남", "충북", "강원") and c and p.get("city") != c:
+        if s in ("경기", "전북", "충남", "충북", "강원") and c and not same_city(p.get("city"), c):
             return "기타지역"
         return "해당지역"
     return "기타지역" if any(s in g and p.get("sido") in g for g in GROUPS) else None

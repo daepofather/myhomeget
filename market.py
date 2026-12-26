@@ -156,6 +156,7 @@ class Market:
         store.x("create table if not exists calls(day text primary key, n integer not null)")
         self.note, self.now, self.queue, self.bell, self.op = "", "", [], threading.Event(), 0
         self.tick = threading.Lock()
+        self.skip = set()                            # 이번에 받지 못해 건너뛸 지역
 
     # ----- 받기 -----
 
@@ -294,7 +295,7 @@ class Market:
         span, done = months(12), {k for k, in self.store.q("select k from market")}
         first = lambda k: (k in done, k.split("|")[0] not in ("서울", "경기", "인천"))
         for k in sorted(CODES, key=first):
-            if self.lack(k, span):
+            if k not in self.skip and self.lack(k, span):
                 self.now = k
                 self.fill(k, span)
                 return True

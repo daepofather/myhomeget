@@ -9,6 +9,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import threading
 import time
@@ -90,11 +91,19 @@ def collect(store, m, minutes):
     end, w = time.monotonic() + minutes * 60, app.Worker(store)
 
     def prices():
-        try:
-            while app.load_config()["keys"]["myhome"] and time.monotonic() < end and m.turn():
-                pass
-        except (market.Apply, market.Quota, ValueError) as e:
-            print("시세 멈춤:", type(e).__name__, flush=True)
+        bad = 0
+        while bad < 5 and app.load_config()["keys"]["myhome"] and time.monotonic() < end:
+            try:
+                if not m.turn():
+                    break
+                bad = 0
+            except (market.Apply, market.Quota) as e:
+                print("시세 멈춤:", type(e).__name__, flush=True)
+                break
+            except Exception as e:                        # 한 지역이 안 되면 이번에는 건너뛰고 다음 지역을 받는다
+                print("시세 건너뜀:", type(e).__name__, flush=True)
+                m.skip.add(m.now)
+                bad += 1
     jobs = [threading.Thread(target=f, daemon=True) for f in (w.run, w.run_rules, prices)]      # run_rules 가 뉴스도 모은다
     for j in jobs:
         j.start()
@@ -149,6 +158,23 @@ def leak(out):
         raise SystemExit("인증키가 섞여 사이트를 만들지 않았습니다")
 
 
+def healthy(path):
+    """받아 온 저장소가 깨졌으면 치워 두고 seed 로 다시 시작한다."""
+    if not path.exists():
+        return
+    db = sqlite3.connect(path)
+    try:
+        ok = db.execute("pragma quick_check").fetchone()[0] == "ok"
+    except sqlite3.DatabaseError:
+        ok = False
+    finally:
+        db.close()
+    if not ok:
+        print("저장소가 깨져 새로 시작합니다", flush=True)
+        for f in (path, path.with_name(path.name + "-journal"), path.with_name("seed-used.txt")):
+            f.unlink(missing_ok=True)
+
+
 def main():
     a = argparse.ArgumentParser()
     a.add_argument("--out", default=str(ROOT / "site"))
@@ -158,7 +184,15 @@ def main():
     if os.environ.get("GITHUB_ACTIONS"):
         for v in app.variants(KEY):
             print(f"::add-mask::{v}", flush=True)         # 공개되는 실행 기록에서 가린다
+    healthy(app.DATA / "board.db")
     store = app.Store(app.DATA / "board.db")
+
+    def stop(*_):                                         # 새 파일이 올라와 멈추라고 하면 쓰던 것을 마치고 바로 끝낸다
+        if store.lock.acquire(timeout=5):
+            store.db.commit()
+        os._exit(1)
+    for s in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(s, stop)
     m = market.Market(store, lambda: app.load_config()["keys"]["myhome"])
     seed(store)
     pause = app.DATA / "geo-pause.txt"                 # 지도 서비스가 거절했으면 쉬는 시간을 지킨다
