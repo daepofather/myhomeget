@@ -73,7 +73,7 @@ jobs:
           key: board-${{ github.run_id }}
           restore-keys: board-
       - run: 'pip install --quiet --require-hashes --only-binary=:all: -r requirements.txt'
-      - run: python publish.py --minutes 50
+      - run: exec python publish.py --minutes 25
         env:
           BOARD_KEY: ${{ secrets.BOARD_KEY }}
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
