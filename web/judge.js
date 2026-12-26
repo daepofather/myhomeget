@@ -15,8 +15,10 @@ window.judge = (() => {
   const months = (a, b) => (b.y - a.y) * 12 + b.m - a.m - (b.d < a.d ? 1 : 0);
   const res = (level, rank, why, more) => ({ level, rank, why, ...more });
 
+  /** 직접 적은 거주 시·군이 공고의 시·군과 같은지. ‘수원’, ‘수원시 영통구’도 수원시로 본다. */
+  const sameCity = (typed, city) => { const t = (typed || "").trim().split(/\s+/)[0]; return Boolean(t) && (t === city || t === city.replace(/[시군]$/, "")); };
   function local(p, n) {
-    if (p.sido === n.home) return ["경기", "전북", "충남", "충북", "강원"].includes(n.home) && n.city && p.city !== n.city ? "기타지역" : "해당지역";
+    if (p.sido === n.home) return ["경기", "전북", "충남", "충북", "강원"].includes(n.home) && n.city && !sameCity(p.city, n.city) ? "기타지역" : "해당지역";
     return GROUPS.some((g) => g.includes(n.home) && g.includes(p.sido)) ? "기타지역" : null;
   }
   function score(p, on) {

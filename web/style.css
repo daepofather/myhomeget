@@ -1,15 +1,8 @@
 :root {
-  color-scheme: light dark;
+  color-scheme: only light;      /* 기기가 다크 모드여도 밝은 화면으로 본다 */
   --bg: #f4f6f8; --card: #fff; --ink: #000; --line: #dde3e8; --fill: #eef2f5;
   --accent: #1257a8; --on-accent: #fff; --tint: #e4eefa;
   --good: #0a6a45; --good-bg: #e0f3ea; --warn: #855000; --warn-bg: #fcefd6; --bad: #b0271c; --bad-bg: #fde8e5;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #10161c; --card: #18212a; --ink: #fff; --line: #2c3843; --fill: #222d37;
-    --accent: #8cbcf5; --on-accent: #0b1f36; --tint: #1c3149;
-    --good: #7fd6ad; --good-bg: #17372a; --warn: #f1c67d; --warn-bg: #3b2e15; --bad: #f7a69c; --bad-bg: #43211d;
-  }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -374,7 +367,6 @@ figure { margin: 18px 0 4px; } figcaption { display: flex; flex-wrap: wrap; gap:
 .deal { fill: var(--dot); fill-opacity: .55; } .trend { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
 .cross { stroke: var(--ink); } .now { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
 #m-spot .links button { white-space: normal; text-align: left; } #m-spot .links { margin: 14px 0; }
-@media (prefers-color-scheme: dark) { :root { --q0: #1c3149; --q1: #24466c; --q2: #2c5b90; --q3: #3572b4; --q4: #4a8ad0; --dot: #4a78ab; } }
 @media (max-width: 900px) { #market { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { #market > section { padding: 14px; } #m-svg svg { max-height: none; } nav button { padding: 6px 8px; } }
 #m-names { margin: 12px 0; }
@@ -386,3 +378,8 @@ figure { margin: 18px 0 4px; } figcaption { display: flex; flex-wrap: wrap; gap:
 .rank button small { display: block; font-size: 13px; color: inherit; }
 .rank button strong { white-space: nowrap; }
 .rank button[aria-pressed=true] { outline: 2px solid currentColor; outline-offset: -2px; }
+
+@media (max-width: 900px) {
+  :root { --bg: #fff; }
+  select, textarea, input:not([type=checkbox]) { font-size: 16px !important; }      /* 더 작으면 아이폰이 칸을 누를 때 화면을 확대한다 */
+}

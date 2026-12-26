@@ -83,7 +83,9 @@ function near(n, i) {
 }
 const minutes = (n, i) => to[i]?.lat ? near(n, i)?.t.min ?? null : null;
 const spots = (n) => n.sites.list.length + n.sites.lost + n.sites.wait;
-const noTrip = (n) => n.sites.wait || n.sites.list.length ? "계산 중" : n.sites.lost ? "위치 확인 안 됨" : "주소 미공개";
+let tripOn = false; // 공유용: 이 브라우저가 이동 시간을 계산하는 중인지
+const going = () => (SHARE && !tripOn ? "계산하지 못함" : "계산 중");
+const noTrip = (n) => n.sites.list.length ? going() : n.sites.wait ? (SHARE ? "위치 확인 전" : "계산 중") : n.sites.lost ? "위치 확인 안 됨" : "주소 미공개";
 const trip = (t) => t ? `${t.km}km · ${t.est ? "약 " : ""}${hm(t.min)}${t.est ? " (추정)" : ""}` : "계산 불가";
 
 /* ---------- 상세 조건 ---------- */
@@ -281,23 +283,26 @@ function chanceBlock(n) {
 const mineText = (m) => [m.step || "메모", m.who].filter(Boolean).join(" · ");
 /** 신청 상태와 메모. 내 저장소에만 남는다. */
 const fileLink = (f, label) => (SHARE ? link(f.url, label) : el("a", { href: `/api/file?id=${encodeURIComponent(f.id)}&k=${f.k}`, download: "" }, label));
+const drafts = new Map(); // 아직 저장하지 않은 기록. 목록을 다시 그려도 지워지지 않게 한다
 function mineBlock(n) {
-  const m = n.mine || {}, pick = (label, list, v) => el("select", { "aria-label": label }, list.map(([x, l]) => el("option", { value: x, selected: x === v }, l)));
-  const step = pick("진행 상태", [["", "기록 안 함"], ...steps.map((x) => [x, x])], m.step || "");
+  const m = n.mine || {}, draft = drafts.get(n.id) || m, pick = (label, list, v) => el("select", { "aria-label": label }, list.map(([x, l]) => el("option", { value: x, selected: x === v }, l)));
+  const step = pick("진행 상태", [["", "기록 안 함"], ...steps.map((x) => [x, x])], draft.step || "");
   const people = config?.people.map((p) => p.name) || [], names = [...people, people.length > 1 && "함께", m.who].filter((x, i, a) => x && a.indexOf(x) === i);
-  const who = pick("신청한 사람", [["", "선택 안 함"], ...names.map((x) => [x, x])], m.who || "");
+  const who = pick("신청한 사람", [["", "선택 안 함"], ...names.map((x) => [x, x])], draft.who || "");
   const memo = el("textarea", { rows: 2, maxlength: 1000, placeholder: "예: 59A 신청, 접수번호, 준비할 서류" }), said = el("span", { role: "status" });
-  memo.value = m.memo || "";
+  memo.value = draft.memo || "";
+  const keep = () => drafts.set(n.id, { step: step.value, who: who.value, memo: memo.value });
   const go = el("button", { type: "button", onclick: async () => {
     go.disabled = true;
     try {
       await api("/api/mine", { id: m.id || n.id, ids: n.ids, step: step.value, who: who.value, memo: memo.value });
       const kept = step.value || memo.value.trim();
       n.mine = kept ? { id: m.id || n.id, step: step.value, who: who.value, memo: memo.value.trim() } : null;
+      drafts.delete(n.id);
       details(); render();
     } catch (e) { said.textContent = e.message; go.disabled = false; }
   } }, "기록 저장");
-  return el("div", { class: "mine" }, el("h3", {}, "내 신청 기록"),
+  return el("div", { class: "mine", oninput: keep, onchange: keep }, el("h3", {}, "내 신청 기록"),
     el("div", { class: "fields" }, el("label", {}, "진행 상태", step), el("label", {}, "신청한 사람", who)),
     el("label", {}, "메모", memo), el("p", {}, go, " ", said));
 }
@@ -312,9 +317,9 @@ function moveBlock(n) {
   const list = n.sites.list, go = goers(), lost = n.sites.lost;
   if (n.status === "마감") return null;
   if (!go.length) return el("p", {}, "‘내 정보’에 직장 위치를 적으면 거리와 시간이 계산됩니다.");
-  if (!list.length) return el("p", {}, n.sites.wait ? "단지 위치를 찾는 중입니다. 잠시 뒤 채워집니다." : lost ? "공고에 적힌 이름으로 지도에서 위치를 찾지 못했습니다." : "공고에 주소가 없어 이동 거리를 계산하지 못했습니다.");
+  if (!list.length) return el("p", {}, n.sites.wait ? (SHARE ? "단지 위치를 아직 찾지 못했습니다. 다음 자료 수집 때 이어서 찾습니다." : "단지 위치를 찾는 중입니다. 잠시 뒤 채워집니다.") : lost ? "공고에 적힌 이름으로 지도에서 위치를 찾지 못했습니다." : "공고에 주소가 없어 이동 거리를 계산하지 못했습니다.");
   const out = go.map((w) => { const b = near(n, w.i); return [
-    el("p", {}, `${wayName(w)} (${w.name}) `, el("b", {}, b ? trip(b.t) : "계산 중"), list.length > 1 && b ? ` · ${b.site.name}` : "", " ", b && wayLinks(b.site, w)),
+    el("p", {}, `${wayName(w)} (${w.name}) `, el("b", {}, b ? trip(b.t) : going()), list.length > 1 && b ? ` · ${b.site.name}` : "", " ", b && wayLinks(b.site, w)),
     b?.t.via && el("p", { class: "hint" }, b.t.via)]; });
   if (list.length === 1) return [out, el("p", { class: "hint" }, `출발 위치: ${list[0].how}`), lost > 0 && el("p", { class: "hint" }, `위치를 찾지 못한 단지 ${lost}곳은 뺐습니다.`)];
   const score = (x) => Math.min(...go.map((w) => x.t[w.i]?.min ?? Infinity)), rows = [...list].sort((a, b) => score(a) - score(b)), MANY = 8;
@@ -817,7 +822,7 @@ function renderDash() {
   source([...new Set(rules.loans.filter((l) => l.kind === kind).flatMap((l) => l.src))]));
   if (!ruleBusy) $("#p-dash-at").textContent = rules.at ? `${full(rules.checked)} ${rules.at.slice(11, 16)} 확인` : `${full(rules.checked)}에 확인한 기준`;
   $("#p-dash-body").replaceChildren(...[
-    fresh.length > 0 && el("div", { class: "nudge" }, `확인한 날 뒤에 관련 정부 발표가 ${fresh.length}건 나왔습니다. 수치 업데이트를 눌러 주세요: `, link(fresh[0].url, fresh[0].title)),
+    fresh.length > 0 && el("div", { class: "nudge" }, `확인한 날 뒤에 관련 정부 발표가 ${fresh.length}건 나왔습니다. ${SHARE ? "아래 기준에 아직 반영되지 않았을 수 있으니 원문을 확인해 주세요" : "수치 업데이트를 눌러 주세요"}: `, link(fresh[0].url, fresh[0].title)),
     ...ruleReport(),
     el("div", { class: "find", id: "r-find" }), el("div", { id: "r-answer", "aria-live": "polite" }),
     el("div", { class: "rule-grid" },
@@ -894,7 +899,7 @@ show(view);
 async function load() {
   loadedAt = Date.now();
   const j = await api("/api/notices");
-  all = j.notices; dataAt = j.at; today = j.today; to = j.to; steps = j.steps; useNaver = j.naver;
+  all = j.notices; dataAt = j.at; today = j.today; to = j.to; steps = j.steps; useNaver = j.naver; tripOn = Boolean(j.trips);
   filters(); render();
 }
 let timer = 0, status = null, loadedAt = 0, dataAt = null;
@@ -919,7 +924,7 @@ async function poll() {
     const nextDay = today && s.today !== today; // 자정이 지나면 D-day 와 달력의 오늘을 바로잡는다
     const due = nextDay || s.at && s.at !== dataAt || wasBusy && !s.busy || s.busy && (!all.length || Date.now() - loadedAt > 30000);
     if (due && !writing) { if (nextDay && day === today) day = month = ""; await load(); }
-    wasBusy = s.busy || due && Boolean(writing);
+    wasBusy = s.busy || tripOn || due && Boolean(writing);
     ruleState(s.rules);
     if (s.news && s.news !== newsAt) { await loadNews(); newsAt = s.news; }
   } catch { $("#state").textContent = (SHARE ? "자료를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요." : "서버에 연결할 수 없습니다. 시작.bat 이 실행 중인지 확인해 주세요."); }
@@ -959,9 +964,11 @@ function whoOptions() {
   $("#f-who").value = D.who;
   const lack = config.people.filter((p) => !p.birth || !p.account_open || p.homeless === undefined);
   const poor = config.people.filter((p) => p.family === undefined || (p.income === undefined && p.own_income === undefined) || p.asset === undefined || p.car === undefined);
-  $("#nudge").hidden = !lack.length && !poor.length;
+  const where = config.people.filter((p) => ["경기", "강원", "충북", "충남", "전북"].includes(p.sido) && !p.city);
+  $("#nudge").hidden = !lack.length && !poor.length && !where.length;
   $("#nudge").textContent = [lack.length && `${lack.map((p) => p.name).join(", ")}: 생년월일·청약통장·무주택 정보를 ‘내 정보’에 넣으면 순위와 가점이 계산됩니다.`,
-    poor.length && `${poor.map((p) => p.name).join(", ")}: 가구원 수·월소득·총자산·자동차가액을 ‘내 정보’에 넣으면 임대 공고의 소득·자산 기준을 맞춰 봅니다.`].filter(Boolean).join(" ");
+    poor.length && `${poor.map((p) => p.name).join(", ")}: 가구원 수·월소득·총자산·자동차가액을 ‘내 정보’에 넣으면 임대 공고의 소득·자산 기준을 맞춰 봅니다.`,
+    where.length && `${where.map((p) => p.name).join(", ")}: 거주 시·군을 ‘내 정보’에 넣어야 해당지역인지 알 수 있습니다.`].filter(Boolean).join(" ");
 }
 async function loadConfig() { config = await api("/api/config"); whoOptions(); }
 $("#open-config").onclick = () => {
@@ -985,7 +992,7 @@ $("#config-form").onsubmit = async (e) => {
     const got = await api("/api/config", { people, keys });
     $("#config").close();
     await loadConfig(); await load();
-    if (keys.myhome) await api("/api/refresh", {});
+    if (keys.myhome) { await api("/api/refresh", {}); if (view === "market") loadMarket(); }
     if (keys.myhome || got.trips) { wasBusy = true; clearTimeout(timer); timer = setTimeout(poll, 1500); }
   } catch (err) { $("#config-error").textContent = err.message; }
   if (go) go.disabled = false;

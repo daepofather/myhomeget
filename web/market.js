@@ -1,7 +1,7 @@
 "use strict";
 /* 시세 탭: 지도 → 시·도 → 시·군·구를 고르면 대장아파트와 10년 실거래가를 보여 준다. */
 const M = { sido: "", k: "", ...JSON.parse(localStorage.getItem("market1") || "{}") };
-let map = null, over = null, spot = null, apt = "", area = "", size = 0, marketTimer = 0;
+let map = null, over = null, spot = null, apt = "", area = "", size = 0, marketTimer = 0, asking = 0, drawnMap = "", drawnSpot = "";
 /** SVG 요소. 글자는 항상 textContent 로만 넣는다. */
 function sv(tag, props = {}, ...kids) {
   const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -15,22 +15,26 @@ const pressable = (fn) => ({ tabindex: 0, role: "button", onclick: fn, onkeydown
 
 async function loadMarket() {
   clearTimeout(marketTimer);
+  const turn = ++asking; // 지역을 잇달아 누르면 마지막에 누른 것만 그린다
   try {
     map ||= await api("/api/map");
     if (M.sido && !map.sido[M.sido]) M.sido = "";
     if (M.k && !map.regions.some((r) => `${r.s}|${r.n}` === M.k)) M.k = "";
-    over = await api("/api/market");
-    if (M.k) spot = await api(`/api/market?${new URLSearchParams({ k: M.k, apt, area })}`);
+    const all5 = await api("/api/market"), one = M.k ? await api(`/api/market?${new URLSearchParams({ k: M.k, apt, area })}`) : null;
+    if (turn !== asking) return;
+    over = all5; if (one) spot = one;
     if (document.body.classList.contains("locked")) return;
-    drawMap(); drawSpot();
-  } catch (e) { $("#m-spot").replaceChildren(el("p", { class: "nudge" }, e.message)); }
+    const a = JSON.stringify([over, M]), b = JSON.stringify([spot, over.note, M]); // 달라진 것이 없으면 보던 화면을 그대로 둔다
+    if (a !== drawnMap) { drawMap(); drawnMap = a; }
+    if (b !== drawnSpot) { drawSpot(); drawnSpot = b; }
+  } catch (e) { if (turn !== asking) return; drawnSpot = ""; $("#m-spot").replaceChildren(el("p", { class: "nudge" }, e.message)); }
   if (view === "market" && !document.body.classList.contains("locked")) marketTimer = setTimeout(loadMarket, spot?.left && !spot.note && !over?.note ? 2500 : over?.now ? 20000 : 60000);
 }
 function goto(sido, k = "") {
   if (sido === "세종") k = "세종|세종"; // 세종은 아래에 시·군·구가 없다
   if (k !== M.k) { apt = area = ""; size = 0; spot = null; }
   Object.assign(M, { sido, k }); localStorage.setItem("market1", JSON.stringify(M));
-  drawMap(); drawSpot(); loadMarket();
+  drawMap(); drawSpot(); drawnSpot = ""; loadMarket();
   if (k && matchMedia("(max-width: 900px)").matches) $("#m-spot").scrollIntoView({ behavior: "smooth" });
 }
 /** 값이 있는 지역을 다섯 단계로 나눈다 */
@@ -81,7 +85,7 @@ function needKey() {
     el("li", {}, link("https://www.data.go.kr/data/15126468/openapi.do", "공공데이터포털의 ‘아파트 매매 실거래가 상세 자료’"), "를 열고 로그인합니다."),
     el("li", {}, "‘활용신청’을 누르고 활용목적을 적어 신청합니다. 무료이고 바로 승인됩니다."),
     el("li", {}, none ? "마이페이지의 인증키를 ‘내 정보 → 외부 서비스 연결 키 → 공공데이터포털 키’에 넣습니다." : "이미 넣어 둔 인증키를 그대로 쓰므로 새로 넣을 것은 없습니다. 승인 뒤 한 시간쯤 걸릴 수 있습니다.")),
-    el("button", { type: "button", onclick: async (e) => { e.target.disabled = true; e.target.textContent = "확인 중"; await api("/api/market", {}).catch(() => {}); setTimeout(loadMarket, 3000); } }, "신청했어요, 다시 확인"));
+    el("button", { type: "button", onclick: async (e) => { e.target.disabled = true; e.target.textContent = "확인 중"; drawnSpot = ""; await api("/api/market", {}).catch(() => {}); setTimeout(loadMarket, 3000); } }, "신청했어요, 다시 확인"));
 }
 function drawSpot() {
   const box = $("#m-spot"); if (!over) return;
@@ -89,7 +93,7 @@ function drawSpot() {
   if (!M.k) return box.replaceChildren(...[need, el("p", { class: "empty" }, M.sido ? `${M.sido}에서 시·군·구를 골라 주세요.` : "지도에서 지역을 눌러 주세요.")].filter(Boolean));
   const name = M.k.split("|").filter((x, i, a) => a.indexOf(x) === i).join(" "), head = el("h2", {}, name);
   if (!spot || spot.k !== M.k) return box.replaceChildren(...[head, need || el("p", {}, "불러오는 중…")]);
-  const wait = !need && spot.left > 0 && el("p", { class: "nudge" }, spot.note === "quota" ? "오늘 받을 수 있는 횟수를 다 썼습니다. 나머지 기간은 내일 받습니다." : spot.note === "apply" ? "이 키로는 실거래가 신청이 아직 승인되지 않았습니다" : spot.note ? spot.note : `국토교통부에서 10년 치를 받는 중입니다. ${spot.months - spot.left}/${spot.months}개월`);
+  const wait = !need && spot.left > 0 && el("p", { class: "nudge" }, spot.note === "quota" ? "오늘 받을 수 있는 횟수를 다 썼습니다. 나머지 기간은 내일 받습니다." : spot.note === "apply" ? "이 키로는 실거래가 신청이 아직 승인되지 않았습니다" : spot.note ? spot.note : `국토교통부에서 10년 치를 받는 중입니다. ${(spot.total || spot.months) - spot.left}/${spot.total || spot.months}개월`);
   const more = !need && spot.short && el("p", { class: "nudge" }, "최근 1년 거래입니다. ‘내 정보 → 외부 서비스 연결 키’에 내 공공데이터포털 키를 넣으면 10년 치를 볼 수 있습니다.");
   if (!spot.apt) return box.replaceChildren(...[head, need, wait, !need && !spot.left && el("p", {}, spot.n ? "최근 1년에 전용 59·84·114㎡ 거래가 없어 견줄 만한 단지가 없습니다." : "최근 1년 동안 신고된 아파트 매매가 없습니다.")].filter(Boolean));
   const a = spot.apt, kinds = {};
@@ -101,6 +105,7 @@ function drawSpot() {
   const best = spot.tops[spot.area];
   const recent = deals.filter((d) => d[0] >= back(1)), first = deals.filter((d) => d[0] < `${+deals[0][0].slice(0, 4) + 1}${deals[0][0].slice(4)}`), mid = recent.length ? middle(recent.map((d) => d[1])) : null, was = middle(first.map((d) => d[1]));
   const day = (d) => d.replaceAll("-", "."), tile = (l, v, n) => el("div", { class: "tile" }, el("span", {}, l), el("strong", {}, v), el("span", {}, n));
+  const wide = box.querySelector("details.read")?.open;
   box.replaceChildren(...[head, need, wait, more,
     el("section", {}, el("h3", {}, `전용 ${spot.area}㎡ 대장아파트 TOP ${best.list.length}`),
       el("div", { class: "chips", role: "group", "aria-label": "순위를 매길 전용면적" }, Object.keys(spot.tops).sort((x, y) => x - y).map((k) => el("button", { type: "button", class: "chip", "aria-pressed": String(k === spot.area), onclick: () => { area = k; apt = ""; size = 0; loadMarket(); } }, `${k}㎡ 기준`))),
@@ -113,6 +118,7 @@ function drawSpot() {
     yearTable(deals),
     el("p", { class: "links" }, el("button", { type: "button", onclick: async (e) => { window.open("https://kbland.kr/", "_blank", "noopener"); try { await navigator.clipboard.writeText(`${name} ${a.name}`); e.target.textContent = "단지 이름을 복사했습니다. KB부동산 검색창에 붙여 넣으세요"; } catch { e.target.textContent = `KB부동산에서 ‘${a.name}’을 검색하세요`; } } }, "KB부동산에서 시세 보기")),
     el("p", { class: "hint" }, `대장아파트는 이 지역에서 전용 ${spot.area}㎡(${{ 59: "57~61", 84: "82~86", 114: "112~118" }[spot.area]}㎡) 거래만 모아, 최근 1년에 ${best.need}건 이상 거래된 단지를 중위가가 높은 순으로 고른 것입니다. 해제된 거래${a.direct ? `와 직거래 ${a.direct}건` : "와 직거래"}는 뺐습니다. 자료: 국토교통부 아파트 매매 실거래가. KB부동산이 보여 주는 실거래가도 같은 신고 자료이고, KB시세는 별도로 조사한 값입니다.`)].filter(Boolean));
+  if (wide) box.querySelector("details.read").open = true;
   chart(deals);
 }
 function yearTable(deals) {

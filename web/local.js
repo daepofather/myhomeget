@@ -84,8 +84,9 @@ window.localApi = (() => {
       n.sites = { ...x.sites, list: x.sites.list.map((s) => ({ ...s, t: who.map((p) => (p.work_at ? trips[tripKey(s, p.work_at, p.mode)] || (p.mode === "transit" ? estimate(straight(s, p.work_at)) : null) : null)) })) };
       return n;
     });
+    const failed = Boolean(tripError), lack = who.some((p, i) => p.work_at && p.mode === "car" && list.some((n) => n.status !== "마감" && n.sites.list.some((s) => !s.t[i] && !lost.has(tripKey(s, p.work_at, p.mode)))));
     if (!tripping && who.some((p) => p.work_at)) fillTrips();
-    return { at: raw.at, notices: list, today: now, steps: STEPS, naver: false, to: who.map((p) => ({ who: p.name, mode: p.mode, name: p.work, lat: p.work_at?.lat, lon: p.work_at?.lon })) };
+    return { at: raw.at, notices: list, today: now, steps: STEPS, naver: false, trips: lack && !failed, to: who.map((p) => ({ who: p.name, mode: p.mode, name: p.work, lat: p.work_at?.lat, lon: p.work_at?.lon })) };
   }
 
   /* ----- 이동 거리와 시간 ----- */
@@ -96,6 +97,7 @@ window.localApi = (() => {
   }
   const estimate = (km) => ({ km: r1(km * 1.25), min: round((km <= 60 ? 20 + 1.8 * km : 107 + 0.35 * km) / 5) * 5, est: true });
   let again = false;
+  const lost = new Set(); // 길이 이어지지 않아 계산할 수 없는 곳(섬 등). 다시 묻지 않는다
   async function fillTrips() {
     if (tripping) { again = true; return; }
     tripping = true; tripError = "";
@@ -105,13 +107,13 @@ window.localApi = (() => {
         const w = p.work_at, points = new Map(); for (const n of open) for (const s of n.sites.list) points.set(tripKey(s, w, p.mode), s);
         for (const k of points.keys()) used.add(k);
         if (p.mode === "car") {
-          const lack = [...points.keys()].filter((k) => !trips[k]);
+          const lack = [...points.keys()].filter((k) => !trips[k] && !lost.has(k));
           for (let i = 0; i < lack.length; i += 90) {
             tripStep = `자차 시간 계산 중 ${i}/${lack.length}곳`; if (i) await sleep(1200);
             const part = lack.slice(i, i + 90), at = [...part.map((k) => points.get(k)), w].map((s) => `${s.lon.toFixed(6)},${s.lat.toFixed(6)}`).join(";");
             const r = await fetch(`https://router.project-osrm.org/table/v1/driving/${at}?destinations=${part.length}&annotations=duration,distance`).catch(() => null);
             if (!r?.ok) { tripError = "도로 경로 서비스가 응답하지 않습니다. 새로고침하면 다시 계산합니다"; break; }
-            const j = await r.json(); part.forEach((k, x) => { if (j.durations[x][0] !== null) trips[k] = { km: r1(j.distances[x][0] / 1000), min: round(j.durations[x][0] / 60), est: false, by: "osrm" }; });
+            const j = await r.json(); part.forEach((k, x) => { if (j.durations[x][0] !== null) trips[k] = { km: r1(j.distances[x][0] / 1000), min: round(j.durations[x][0] / 60), est: false, by: "osrm" }; else lost.add(k); });
             put("trips", trips);
           }
         }
@@ -240,7 +242,7 @@ window.localApi = (() => {
     const j = await open(k, spec, codes), span = months(120), left = new Set(lack(j, span).map((x) => x[1])).size;
     if (!j.sum && !lack(j, months(12)).length) { j.sum = summary(deals(j, months(12))); if (j.sum.order.length) put("market", { ...get("market", {}), [k]: { p84: j.sum.p84, n: j.sum.n, top: j.sum.tops[j.sum.order[0]].list[0].name } }); }
     const sum = j.sum || got || { n: 0, p84: null, tops: {} }, pick = choose(sum.tops), at0 = korea();
-    return { k, at: at0, left, months: 120, from: span[119], n: sum.n, p84: sum.p84, tops: sum.tops, area: size(sum.tops), note: j.note, apt: pick ? (j.sum ? tradesOf(pick, deals(j, span)) : got.apts[pick.key]) : null };
+    return { k, at: at0, left, total: 120, months: j.sum ? 120 : got?.months ?? 120, from: j.sum ? span[119] : got?.from ?? span[119], n: sum.n, p84: sum.p84, tops: sum.tops, area: size(sum.tops), note: j.note, apt: pick ? (j.sum ? tradesOf(pick, deals(j, span)) : got.apts[pick.key]) : null };
   }
 
   /* ----- 화면이 부르는 이름 ----- */
@@ -286,7 +288,7 @@ window.localApi = (() => {
       const done = () => location.reload(), close = base ? base.then((d) => d.close(), () => {}) : Promise.resolve(); close.then(() => { const r = indexedDB.deleteDatabase("home"); r.onsuccess = r.onerror = r.onblocked = done; });
     };
     $("#person-add").onclick = () => { const box = $("#people"), n = box.children.length; if (n < 4) box.append(personFields({ name: n === 1 ? "배우자" : `${n + 1}번째`, mode: "car" }, Date.now())); };
-    $("#key-clear").onclick = () => { put("keys", {}); stopJob(); const x = $("[name=myhome]"); x.value = ""; x.placeholder = "없음"; say("API 키를 지웠습니다."); };
+    $("#key-clear").onclick = () => { put("keys", {}); stopJob(); const x = $("[name=myhome]"); x.value = ""; x.placeholder = "없음"; config.keys.myhome = false; if (view === "market") loadMarket(); say("API 키를 지웠습니다."); };
   });
   return async (path, body) => { const [name, q] = path.split("?"); if (!routes[name]) throw new Error("이 사이트에서는 쓸 수 없는 기능입니다"); return routes[name](body, new URLSearchParams(q)); };
 })();
