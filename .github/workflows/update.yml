@@ -8,6 +8,7 @@ on:
 permissions: {}
 concurrency:
   group: update
+  cancel-in-progress: ${{ github.event_name == 'push' }}      # 새 파일이 올라오면 앞선 수집을 기다리지 않는다. 모은 데까지는 저장된다
 jobs:
   # 파일을 새로 올리면 이미 있는 자료로 화면부터 바로 연다. 수집은 아래에서 따로 이어진다
   first:
