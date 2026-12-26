@@ -4,6 +4,7 @@
 공공데이터포털 키는 환경변수 BOARD_KEY 로만 받고(없어도 됨) 어떤 파일에도 남기지 않는다."""
 import argparse
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -33,6 +34,21 @@ news.FEEDS.clear()                                 # 언론사 RSS 는 개인 �
 news.RANKS.clear()
 docs.SKIP.add("apply.lh.or.kr")                    # LH 는 첨부파일 자동 수집을 막아 두었다. 원문 링크만 싣는다
 results.lh_list = lambda *a: []
+_office, _one = news.office, threading.Lock()
+
+
+def office(name, full=False):
+    """지난 발표는 seed 에 있으므로 최신 한 쪽만, 한 부처씩 천천히 읽는다. 연결이 끊기면 한 번만 다시 해 본다."""
+    with _one:
+        time.sleep(2)
+        try:
+            return _office(name)
+        except OSError:
+            time.sleep(10)
+            return _office(name)
+
+
+news.office = office
 _load = app.load_config
 
 
@@ -46,20 +62,25 @@ app.load_config = _with_key
 
 
 def seed(store):
-    """빈 저장소면 함께 올린 공개 자료(seed.db.gz)로 시작한다."""
+    """빈 저장소면 함께 올린 공개 자료(seed.db.gz)로 시작한다. 발표는 seed 가 바뀔 때마다 없는 것만 더한다."""
     f = ROOT / "seed.db.gz"
-    if not f.exists() or store.q("select 1 from notices limit 1"):
+    if not f.exists():
+        return
+    new, mark, body = not store.q("select 1 from notices limit 1"), app.DATA / "seed-used.txt", f.read_bytes()
+    tag = hashlib.sha256(body).hexdigest()
+    if not new and mark.exists() and mark.read_text() == tag:
         return
     raw = app.DATA / "seed.db"
-    raw.write_bytes(gzip.decompress(f.read_bytes()))
+    raw.write_bytes(gzip.decompress(body))
     src = sqlite3.connect(f"file:{raw.as_posix()}?mode=ro", uri=True)
     with store.lock, store.db:
-        for t in ("notices", "results", "geo", "trades", "market", "docs", "days", "facts"):
+        for t in (("notices", "results", "geo", "trades", "market", "docs", "days", "facts") if new else ()) + ("news",):
             rows = src.execute(f"select * from {t}").fetchall()
             if rows:
                 store.db.executemany(f"insert or ignore into {t} values({','.join('?' * len(rows[0]))})", rows)
     src.close()
     raw.unlink()
+    mark.write_text(tag)
 
 
 def collect(store, m, minutes):
