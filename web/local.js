@@ -58,11 +58,11 @@ window.localApi = (() => {
       p.work_at = was.get(p.work) || await findPlace(p.work);
       if (!p.work_at) throw new Error(`${p.name}의 직장 위치를 찾지 못했습니다. ‘인천광역시 남동구 …로 12’처럼 도로명 주소나 가까운 역 이름으로 적어 주세요.`);
     }
-    for (const x of ["odsay", "myhome"]) if (j.keys?.[x]) k[x] = String(j.keys[x]).trim().slice(0, 300);
-    const moved = JSON.stringify(old.map((p) => [p.work_at, p.mode])) !== JSON.stringify(next.map((p) => [p.work_at, p.mode])) || Boolean(j.keys?.odsay);
+    if (j.keys?.myhome) k.myhome = String(j.keys.myhome).trim().slice(0, 300);
+    delete k.odsay; // 예전에 받던 키
+    const moved = JSON.stringify(old.map((p) => [p.work_at, p.mode])) !== JSON.stringify(next.map((p) => [p.work_at, p.mode]));
     put("people", next); put("keys", k);
     if (j.keys?.myhome) stopJob();
-    if (j.keys?.odsay) { odsayRest = 0; restNote = ""; }
     if (moved) fillTrips();
     return { ok: true, trips: moved };
   }
@@ -89,47 +89,16 @@ window.localApi = (() => {
   }
 
   /* ----- 이동 거리와 시간 ----- */
-  let tripping = false, tripStep = "", tripError = "", odsayRest = 0, restNote = "";
+  let tripping = false, tripStep = "", tripError = "";
   function straight(a, b) {
     const r = Math.PI / 180, h = Math.sin((b.lat - a.lat) * r / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin((b.lon - a.lon) * r / 2) ** 2;
     return 12742 * Math.asin(Math.sqrt(h));
   }
   const estimate = (km) => ({ km: r1(km * 1.25), min: round((km <= 60 ? 20 + 1.8 * km : 107 + 0.35 * km) / 5) * 5, est: true });
-  class Rest extends Error {}
-  const legs = new Map();
-  async function odsay(a, b, key) {
-    const id = [a.lon, a.lat, b.lon, b.lat].map((x) => x.toFixed(4)).join();
-    if (legs.has(id)) return legs.get(id);
-    await sleep(250);
-    const r = await fetch("https://api.odsay.com/v1/api/searchPubTransPathT?" + new URLSearchParams({ SX: a.lon, SY: a.lat, EX: b.lon, EY: b.lat, apiKey: key })), j = await r.json(), e = JSON.stringify(j.error || "");
-    if (e.includes('"429"')) throw new Rest("오늘 호출 한도가 차서 일부는 추정값입니다");
-    if (/ApiKey|authentication/i.test(e)) throw new Rest(`ODsay 키가 맞지 않습니다. ODsay 화면에 이 사이트 주소(${location.origin})를 등록했는지 확인해 주세요`);
-    const q = j.result || {}, inter = q.searchType === 1; let paths = q.path || [];
-    if (!paths.length && straight(a, b) < 0.8) { const km = straight(a, b) * 1.3; paths = [{ info: { totalTime: round(km * 15), totalDistance: km * 1000 } }]; }
-    const out = { inter: inter && paths.length > 0, paths }; legs.set(id, out); return out;
-  }
-  const quick = (paths) => paths.reduce((m, x) => (x.info.totalTime < m.totalTime ? x.info : m), paths[0].info);
-  async function leg(a, b, key) {
-    const { inter, paths } = await odsay(a, b, key);
-    if (inter || !paths.length) { const e = estimate(straight(a, b)); return [e.min, e.km, true]; }
-    const i = quick(paths); return [i.totalTime, i.totalDistance / 1000, false];
-  }
-  async function transit(p, to, key) {
-    const { inter, paths } = await odsay(p, to, key);
-    if (!paths.length) return { ...estimate(straight(p, to)), done: true };
-    if (!inter) { const i = quick(paths); return { km: r1(i.totalDistance / 1000), min: i.totalTime, est: false }; }
-    const trunk = paths.map((x) => {
-      const s = x.subPath || [{}], a = { lon: s[0].startX, lat: s[0].startY }, b = { lon: s[s.length - 1].endX, lat: s[s.length - 1].endY };
-      return { x, a, b, rough: x.info.totalTime + estimate(straight(p, a)).min + estimate(straight(b, to)).min };
-    }).reduce((m, t) => (t.rough < m.rough ? t : m));
-    const i = trunk.x.info, l1 = await leg(p, trunk.a, key), l2 = await leg(trunk.b, to, key), how = { 11: "기차", 12: "버스" }[trunk.x.pathType] || "기차·버스", guess = (l) => (l[2] ? "(추정)" : "");
-    return { min: l1[0] + i.totalTime + l2[0], km: r1(l1[1] + i.totalDistance / 1000 + l2[1]), est: l1[2] || l2[2], done: true,
-      via: `${i.firstStartStation}까지 ${l1[0]}분${guess(l1)} → ${i.lastEndStation}행 ${how} ${i.totalTime}분 → 직장까지 ${l2[0]}분${guess(l2)}. 차를 기다리는 시간은 빠져 있습니다.` };
-  }
   let again = false;
   async function fillTrips() {
     if (tripping) { again = true; return; }
-    tripping = true; tripError = Date.now() < odsayRest && keys().odsay && people().some((p) => p.work_at && p.mode === "transit") ? restNote : "";
+    tripping = true; tripError = "";
     try {
       const raw = await file("notices"), now = korea(), open = raw.notices.filter((n) => phase(n, now) !== "마감" && n.sites.list.length), trips = get("trips", {}), used = new Set();
       for (const p of people().filter((x) => x.work_at)) {
@@ -145,19 +114,11 @@ window.localApi = (() => {
             const j = await r.json(); part.forEach((k, x) => { if (j.durations[x][0] !== null) trips[k] = { km: r1(j.distances[x][0] / 1000), min: round(j.durations[x][0] / 60), est: false, by: "osrm" }; });
             put("trips", trips);
           }
-        } else if (keys().odsay && Date.now() > odsayRest) {
-          const todo = new Map(); // 하루 한도가 있어 공고마다 가까운 단지만 실제 경로를 찾는다
-          for (const n of open) for (const s of [...n.sites.list].sort((a, b) => straight(a, w) - straight(b, w)).slice(0, ["서울", "경기", "인천"].includes(n.sido) ? 3 : 1)) todo.set(tripKey(s, w, p.mode), s);
-          let i = 0;
-          for (const [k, s] of todo) { i += 1; if (trips[k]) continue; tripStep = `대중교통 경로 찾는 중 ${i}/${todo.size}`; trips[k] = await transit(s, w, keys().odsay); put("trips", trips); }
         }
       }
       for (const k of Object.keys(trips)) if (!used.has(k)) delete trips[k];
       put("trips", trips);
-    } catch (e) {
-      if (e instanceof Rest) { odsayRest = Date.now() + 2.5 * 3600e3; restNote = e.message; }
-      tripError = e instanceof Rest ? e.message : "이동 시간을 계산하지 못했습니다";
-    }
+    } catch { tripError = "이동 시간을 계산하지 못했습니다"; }
     tripping = false; tripStep = "";
     if (again) { again = false; fillTrips(); }
   }
@@ -286,7 +247,7 @@ window.localApi = (() => {
   const routes = {
     "/api/auth": () => ({ ready: true, open: true }),
     "/api/regions": () => file("regions"), "/api/map": () => fetch("map.json").then((r) => r.json()), "/api/news": () => file("news"), "/api/notices": notices,
-    "/api/config": (j) => (j ? saveConfig(j) : { people: people(), keys: { odsay: Boolean(keys().odsay), myhome: Boolean(keys().myhome) } }),
+    "/api/config": (j) => (j ? saveConfig(j) : { people: people(), keys: { myhome: Boolean(keys().myhome) } }),
     "/api/status": async () => {
       const s = await file("status", true), was = await (files.get("notices") || Promise.resolve(null));
       if (was && was.at !== s.at) for (const n of ["notices", "news", "market", "codes", ...[...files.keys()].filter((x) => x.startsWith("m/"))]) files.delete(n);
@@ -325,7 +286,7 @@ window.localApi = (() => {
       const done = () => location.reload(), close = base ? base.then((d) => d.close(), () => {}) : Promise.resolve(); close.then(() => { const r = indexedDB.deleteDatabase("home"); r.onsuccess = r.onerror = r.onblocked = done; });
     };
     $("#person-add").onclick = () => { const box = $("#people"), n = box.children.length; if (n < 4) box.append(personFields({ name: n === 1 ? "배우자" : `${n + 1}번째`, mode: "car" }, Date.now())); };
-    $("#key-clear").onclick = () => { put("keys", {}); stopJob(); for (const x of document.querySelectorAll("[name=odsay], [name=myhome]")) { x.value = ""; x.placeholder = "없음"; } say("API 키를 지웠습니다."); };
+    $("#key-clear").onclick = () => { put("keys", {}); stopJob(); const x = $("[name=myhome]"); x.value = ""; x.placeholder = "없음"; say("API 키를 지웠습니다."); };
   });
   return async (path, body) => { const [name, q] = path.split("?"); if (!routes[name]) throw new Error("이 사이트에서는 쓸 수 없는 기능입니다"); return routes[name](body, new URLSearchParams(q)); };
 })();

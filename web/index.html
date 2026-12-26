@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; connect-src 'self' https://apis.data.go.kr https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.odsay.com">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; connect-src 'self' https://apis.data.go.kr https://nominatim.openstreetmap.org https://router.project-osrm.org">
 <meta name="robots" content="noindex">
 <title>내집마련</title>
 <link rel="icon" href="data:,">
@@ -194,10 +194,10 @@
   <p>정부 발표 제목 출처: <a href="https://www.korea.kr/guide/copyRight.do" target="_blank" rel="noopener noreferrer">정책브리핑(www.korea.kr)</a>, 공공누리 제1유형. 공고의 저작권은 각 기관에 있고, 원문 파일은 각 기관 링크로 엽니다. 실거래가: 국토교통부(공공데이터포털).</p>
   <details><summary>개인정보 안내</summary>
     <p>이 사이트는 회원가입, 광고, 방문 분석이 없고 입력한 정보를 모으지 않습니다. 내 정보, 관심 공고, 신청 기록, API 키는 이 브라우저에만 저장됩니다.</p>
-    <p>밖으로 나가는 것은 세 가지입니다. 직장 위치를 적으면 그 주소와 좌표가 OpenStreetMap과 OSRM에, ODsay 키를 넣으면 키와 좌표가 ODsay에, 공공데이터포털 키를 넣으면 키와 고른 지역이 공공데이터포털에 갑니다. 이때 각 서비스와 이 화면을 내보내는 GitHub에는 다른 웹사이트처럼 접속 주소(IP)가 남을 수 있습니다.</p>
+    <p>밖으로 나가는 것은 두 가지입니다. 직장 위치를 적으면 그 주소와 좌표가 OpenStreetMap과 OSRM에, 공공데이터포털 키를 넣으면 키와 고른 지역이 공공데이터포털에 갑니다. 이때 각 서비스와 이 화면을 내보내는 GitHub에는 다른 웹사이트처럼 접속 주소(IP)가 남을 수 있습니다.</p>
     <p>지우려면 ‘내 정보 → 내 자료 옮기기와 지우기 → 이 기기에서 모두 지우기’를 누르세요. 자료를 고치거나 내려 달라는 요청은 <a href="https://github.com/daepofather/myhomeget/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>로 받습니다. 누구나 보는 곳이니 개인정보는 적지 마세요.</p>
   </details>
-  <p><span id="by"></span> 대중교통은 네이버가 경로 계산을 외부에 제공하지 않아 ODsay로 계산합니다. ‘추정’ 표시가 있는 대중교통 시간은 일부 또는 전체를 직선거리로 어림한 값입니다. 위치·경로 자료 © OpenStreetMap contributors, OSRM.</p>
+  <p><span id="by"></span> 대중교통 시간은 직선거리로 어림한 값이라 ‘추정’으로 표시합니다. 실제 시간은 지도 앱에서 확인하세요. 위치·경로 자료 © OpenStreetMap contributors, OSRM.</p>
 </footer>
 
 <dialog id="compare" aria-labelledby="compare-title">
@@ -209,7 +209,7 @@
 <dialog id="config">
   <form id="config-form">
     <h2>내 정보</h2>
-    <p class="hint">지금 쓰는 이 기기의 브라우저에만 저장됩니다. 사이트를 만든 사람도, 같은 링크를 연 다른 사람도 볼 수 없습니다. 다른 기기와 이어지지 않고, 브라우저 기록을 지우면 함께 지워집니다. 직장 위치만 거리 계산을 위해 지도 서비스(OpenStreetMap·OSRM, 키를 넣었다면 ODsay)에 보냅니다. 여러 사람이 쓰는 PC에서는 저장하지 마세요.</p>
+    <p class="hint">지금 쓰는 이 기기의 브라우저에만 저장됩니다. 사이트를 만든 사람도, 같은 링크를 연 다른 사람도 볼 수 없습니다. 다른 기기와 이어지지 않고, 브라우저 기록을 지우면 함께 지워집니다. 직장 위치만 거리 계산을 위해 지도 서비스(OpenStreetMap·OSRM)에 보냅니다. 여러 사람이 쓰는 PC에서는 저장하지 마세요.</p>
     <div id="people"></div>
     <p><button type="button" id="person-add">배우자·가족 추가</button></p>
     <details>
@@ -218,8 +218,7 @@
       <input name="naver_id" type="hidden"><input name="naver_secret" type="hidden">
       <label>공공데이터포털 키 <span class="hint">시세 탭에서 고른 지역의 10년 실거래가를 바로 받아옵니다. 무료이고 활용신청이 필요합니다. <a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener noreferrer">실거래가 신청</a></span>
         <input name="myhome" type="password" autocomplete="off"></label>
-      <label>ODsay 키 <span class="hint">대중교통 시간을 어림값 대신 실제 경로로 계산합니다. ODsay에 이 사이트 주소를 웹(URI)으로 등록해야 합니다. <a href="https://lab.odsay.com" target="_blank" rel="noopener noreferrer">신청하기</a></span>
-        <input name="odsay" type="password" autocomplete="off"></label>
+      <input name="odsay" type="hidden">
     </details>
     <details hidden>
       <summary>비밀번호 바꾸기</summary>
