@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; connect-src 'self' https://apis.data.go.kr https://nominatim.openstreetmap.org https://router.project-osrm.org https://api.odsay.com">
+<meta name="robots" content="noindex">
+<title>내집마련</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="locked">
+<form id="lock" hidden>
+  <h1>내집마련</h1>
+  <p id="lock-text"></p>
+  <label>비밀번호 <input id="lock-pw" type="password" maxlength="200" required></label>
+  <label id="lock-again">비밀번호 확인 <input id="lock-pw2" type="password" maxlength="200" autocomplete="new-password"></label>
+  <p id="lock-error" class="error" role="alert"></p>
+  <button class="primary" id="lock-go"></button>
+  <p class="hint" id="lock-hint"></p>
+</form>
+
+<header>
+  <h1>내집마련</h1>
+  <nav aria-label="화면"><button type="button" id="go-board" aria-pressed="true">공고</button><button type="button" id="go-news" aria-pressed="false">발표</button><button type="button" id="go-policy" aria-pressed="false">정책</button><button type="button" id="go-market" aria-pressed="false">시세</button></nav>
+  <p id="state" role="status"></p>
+  <button id="refresh">새로고침</button>
+  <button id="do-lock" hidden>잠그기</button>
+  <button id="open-config" class="primary">내 정보</button>
+</header>
+
+<div class="layout" id="news" hidden>
+  <aside aria-label="발표 거르기">
+    <details id="news-panel" open>
+      <summary>발표 필터</summary>
+      <section>
+        <div class="head"><h3>지역</h3><button type="button" class="text" id="n-all">전체</button></div>
+        <div class="chips regions" id="n-sido" role="group" aria-label="발표 시·도"></div>
+      </section>
+      <section id="n-city-box"><h3>시·군·구</h3><div id="n-city"></div></section>
+      <section>
+        <div class="head"><h3>부처</h3><button type="button" class="text" id="n-press-all">전체</button></div>
+        <div class="chips" id="n-press" role="group" aria-label="부처"></div>
+        <button type="button" class="text" id="n-press-more" hidden></button>
+      </section>
+    </details>
+  </aside>
+  <div class="content">
+    <section id="n-top" class="top" aria-labelledby="n-top-title" hidden>
+      <div class="head"><h2 id="n-top-title">주요 발표 TOP 5</h2><span class="hint" id="n-top-at"></span></div>
+      <ol id="n-top-list"></ol>
+      <p class="hint">최근 한 달 정부 발표 가운데 집 구하기와의 관련성, 최신 여부로 자동 선정합니다. 필터와는 상관없습니다.</p>
+    </section>
+    <section id="n-policy" class="top" aria-labelledby="n-policy-title" hidden>
+      <div class="head"><h2 id="n-policy-title">정책 발표 TOP 5</h2><button type="button" class="text" id="more-policy">정책 모두 보기</button></div>
+      <ol id="n-policy-list"></ol>
+      <p class="hint">대출·금융, 규제지역·거래, 세금·공시가격 주제의 정부 발표를 최근 한 달에서 자동 선정합니다.</p>
+    </section>
+    <section id="n-supply" class="top" aria-labelledby="n-supply-title" hidden>
+        <div class="head"><h2 id="n-supply-title">공급 발표 TOP 5</h2></div>
+        <ol id="n-supply-list"></ol>
+        <p class="hint">임대·전월세, 공급·신도시, 재건축·재개발, 청약·분양 주제를 최근 한 달에서 자동 선정합니다. 위 두 상자와 같은 화제는 뺍니다.</p>
+      </section>
+    <div class="bar">
+      <input id="n-text" type="search" placeholder="발표 제목, 부처 검색" aria-label="발표 제목, 부처 검색">
+    </div>
+    <main id="n-list"></main>
+  </div>
+</div>
+
+<div class="layout" id="policy" hidden>
+  <section id="p-dash" class="top dash" aria-labelledby="p-dash-title" hidden>
+    <div class="head"><h2 id="p-dash-title">규제·대출 기준 한눈에 보기</h2><span class="hint" id="p-dash-at" aria-live="polite"></span><button type="button" class="primary" id="p-update" hidden>수치 업데이트</button></div>
+    <div id="p-dash-body"></div>
+  </section>
+  <aside aria-label="정책 거르기">
+    <details id="policy-panel" open>
+      <summary>정책 필터</summary>
+      <section>
+        <div class="head"><h3>주제</h3><button type="button" class="text" id="p-all">전체</button></div>
+        <div class="chips" id="p-topic" role="group" aria-label="주제"></div>
+      </section>
+      <section>
+        <h3>출처</h3>
+        <div class="chips" id="p-from" role="group" aria-label="출처"></div>
+      </section>
+    </details>
+  </aside>
+  <div class="content">
+    <div class="bar"><input id="p-text" type="search" placeholder="정책 검색 (예: 버팀목, 토지거래)" aria-label="정책 검색"></div>
+    <main id="p-list"></main>
+    <p class="hint">정부 발표는 정책브리핑(korea.kr)에 실린 국토교통부·금융위원회·재정경제부·국세청·행정안전부 보도자료 중 집과 관련된 것으로 최근 6개월 치입니다. 주제는 제목의 낱말로 자동 분류해 틀릴 수 있습니다. 시행일과 조건은 원문에서 확인하세요.</p>
+  </div>
+</div>
+
+<div class="layout" id="market" hidden>
+  <section aria-labelledby="m-title">
+    <div class="head"><h2 id="m-title">전국 지도</h2><button type="button" id="m-back" hidden>전국으로</button></div>
+    <div id="m-map"><div id="m-svg"></div><div id="m-tip" hidden></div></div>
+    <div id="m-key"></div>
+    <p id="m-state" role="status"></p>
+    <div class="chips" id="m-names" role="group" aria-label="지역"></div>
+    <p class="hint">84㎡ 환산 중위가는 최근 1년 아파트 매매의 전용 1㎡당 가격 가운데 값에 84를 곱한 것입니다. 멀리 떨어진 작은 섬은 지도에서 뺐고, 울릉도는 육지 가까이 옮겨 그렸습니다. 지도: 통계청 SGIS 행정동 경계(공공누리 제1유형)를 가공한 <a href="https://github.com/vuski/admdongkor" target="_blank" rel="noopener noreferrer">vuski/admdongkor</a>(CC BY 4.0)를 단순하게 만든 것입니다.</p>
+  </section>
+  <section id="m-spot" aria-live="off"></section>
+</div>
+
+<div class="layout" id="board">
+  <section id="todo" class="top" aria-labelledby="todo-title" hidden>
+    <div class="head"><h2 id="todo-title">오늘 할 일</h2><span class="hint" id="todo-at"></span></div>
+    <div id="todo-list"></div>
+  </section>
+  <aside aria-label="공고 거르기">
+    <details id="panel" open>
+      <summary>필터</summary>
+      <section>
+        <div class="head"><h3>지역</h3>
+          <span><button type="button" class="text" id="r-home">기본 지역</button><button type="button" class="text" id="r-all">전체</button><button type="button" class="text" id="r-none">해제</button></span></div>
+        <div class="chips" id="f-sido" role="group" aria-label="시·도"></div>
+        <div id="f-city" aria-label="시·군·구"></div>
+      </section>
+      <section>
+        <h3>유형</h3>
+        <div class="chips" id="f-kind" role="group" aria-label="유형"></div>
+        <details class="more"><summary>세부 유형<span data-sum="type"></span></summary><div class="chips" data-set="type" role="group" aria-label="세부 유형"></div></details>
+      </section>
+      <section class="selects">
+        <h3>금액 상한</h3>
+        <label>분양가<span class="unit"><input type="number" min="0" step="0.1" inputmode="decimal" data-f="buy" placeholder="제한 없음">억원</span></label>
+        <div class="pair"><label>임대 보증금<span class="unit"><input type="number" min="0" step="100" inputmode="decimal" data-f="dep" placeholder="없음">만원</span></label><label>월 임대료<span class="unit"><input type="number" min="0" step="1" inputmode="decimal" data-f="rent" placeholder="없음">만원</span></label></div>
+      </section>
+      <section class="selects">
+        <h3>전용면적</h3>
+        <div class="pair"><label>최소<span class="unit"><input type="number" min="0" step="1" inputmode="decimal" data-f="amin" placeholder="없음">㎡</span></label><label>최대<span class="unit"><input type="number" min="0" step="1" inputmode="decimal" data-f="amax" placeholder="없음">㎡</span></label></div>
+        <p class="hint" id="area-hint"></p>
+      </section>
+      <section class="selects">
+        <h3>직장까지 이동 시간</h3>
+        <p id="no-work" hidden>‘내 정보’에 직장 위치를 적으면 고를 수 있습니다.</p>
+        <label><span data-way="0"></span><select data-f="t0"><option value="">제한 없음</option><option value="20">20분 이내</option><option value="30">30분 이내</option><option value="40">40분 이내</option><option value="50">50분 이내</option><option value="60">1시간 이내</option><option value="75">1시간 15분 이내</option><option value="90">1시간 30분 이내</option><option value="120">2시간 이내</option></select></label>
+        <label><span data-way="1"></span><select data-f="t1"><option value="">제한 없음</option><option value="20">20분 이내</option><option value="30">30분 이내</option><option value="40">40분 이내</option><option value="50">50분 이내</option><option value="60">1시간 이내</option><option value="75">1시간 15분 이내</option><option value="90">1시간 30분 이내</option><option value="120">2시간 이내</option></select></label>
+      </section>
+      <section class="selects">
+        <h3>순위와 당첨 전망</h3>
+        <label>신청 가능한 사람<select id="f-who" data-f="who"></select></label>
+        <label>임대 소득·자산<select data-f="money"><option value="">전체</option><option value="safe">기준 초과한 공고 빼기</option><option value="ok">기준 충족하는 공고만</option></select></label>
+        <div><span class="cap">예상 순위</span><div class="chips" data-set="rank" role="group" aria-label="예상 순위"></div></div>
+        <div><span class="cap">당첨 전망</span><div class="chips" data-set="tier" role="group" aria-label="당첨 전망"></div></div>
+      </section>
+      <section>
+        <h3>공급 대상</h3>
+        <div class="chips" data-set="target" role="group" aria-label="공급 대상"></div>
+      </section>
+      <section class="selects">
+        <h3>일정</h3>
+        <label>상태<select id="f-status" data-f="status"><option value="open">마감 전 전체</option><option value="now">지금 접수 중</option><option value="closed">마감된 공고</option></select></label>
+        <label>접수 마감<select data-f="end"><option value="">전체</option><option value="3">3일 안에 마감</option><option value="7">7일 안에 마감</option><option value="14">14일 안에 마감</option><option value="30">30일 안에 마감</option></select></label>
+        <label>공고 등록<select data-f="posted"><option value="">전체</option><option value="3">최근 3일</option><option value="7">최근 7일</option><option value="14">최근 14일</option><option value="30">최근 30일</option></select></label>
+      </section>
+      <section class="selects">
+        <h3>기타</h3>
+        <label>규제지역<select data-f="zone"><option value="">전체</option><option value="no">규제지역 빼기</option><option value="only">규제지역만</option></select></label>
+        <details class="more"><summary>공급 기관<span data-sum="agency"></span></summary><div class="chips" data-set="agency" role="group" aria-label="공급 기관"></div></details>
+        <label>내 신청 기록<select id="f-mine" data-f="mine"></select></label>
+        <label class="check"><input type="checkbox" id="f-star"> 관심 공고만</label>
+        <label class="check"><input type="checkbox" data-f="unknown"> 금액·면적·이동 시간을 모르는 공고도 보기</label>
+      </section>
+    </details>
+  </aside>
+
+  <div class="content">
+    <div id="nudge" class="nudge" hidden></div>
+    <div class="bar">
+      <div class="seg" role="group" aria-label="보는 방식"><button type="button" id="as-cal" aria-pressed="true">달력</button><button type="button" id="as-list" aria-pressed="false">목록</button></div>
+      <input id="f-text" type="search" placeholder="단지명, 동네, 기관 검색" aria-label="단지명, 동네, 기관 검색">
+      <select id="f-sort" aria-label="정렬">
+        <option value="end">마감 빠른 순</option>
+        <option value="posted">최신 공고 순</option>
+        <option value="price">금액 낮은 순</option>
+        <option value="t0"></option>
+        <option value="t1"></option>
+      </select>
+      <button type="button" id="open-compare">관심 비교</button>
+    </div>
+    <div id="active" class="active" aria-label="적용한 조건"></div>
+    <main id="list"></main>
+  </div>
+</div>
+
+<footer>
+  <details id="sources"><summary>수집 상태</summary><div id="source-list"></div></details>
+  <p>순위, 가점, 당첨 전망은 입력한 정보와 청약홈 안내 기준으로 계산한 참고값입니다. 실제 자격과 금액은 반드시 원문 공고로 확인하세요.</p>
+  <p>공개된 공고와 자료를 개인이 돈을 받지 않고 모아 보여 주는 사이트이며, 공공기관이나 청약홈의 공식 사이트가 아닙니다. 잘못되거나 늦은 내용이 있을 수 있으니 신청 전에 원문을 확인하세요.</p>
+  <p>정부 발표 제목 출처: <a href="https://www.korea.kr/guide/copyRight.do" target="_blank" rel="noopener noreferrer">정책브리핑(www.korea.kr)</a>, 공공누리 제1유형. 공고의 저작권은 각 기관에 있고, 원문 파일은 각 기관 링크로 엽니다. 실거래가: 국토교통부(공공데이터포털).</p>
+  <details><summary>개인정보 안내</summary>
+    <p>이 사이트는 회원가입, 광고, 방문 분석이 없고 입력한 정보를 모으지 않습니다. 내 정보, 관심 공고, 신청 기록, API 키는 이 브라우저에만 저장됩니다.</p>
+    <p>밖으로 나가는 것은 세 가지입니다. 직장 위치를 적으면 그 주소와 좌표가 OpenStreetMap과 OSRM에, ODsay 키를 넣으면 키와 좌표가 ODsay에, 공공데이터포털 키를 넣으면 키와 고른 지역이 공공데이터포털에 갑니다. 이때 각 서비스와 이 화면을 내보내는 GitHub에는 다른 웹사이트처럼 접속 주소(IP)가 남을 수 있습니다.</p>
+    <p>지우려면 ‘내 정보 → 내 자료 옮기기와 지우기 → 이 기기에서 모두 지우기’를 누르세요. 자료를 고치거나 내려 달라는 요청은 <a href="https://github.com/daepofather/myhomeget/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>로 받습니다. 누구나 보는 곳이니 개인정보는 적지 마세요.</p>
+  </details>
+  <p><span id="by"></span> 대중교통은 네이버가 경로 계산을 외부에 제공하지 않아 ODsay로 계산합니다. ‘추정’ 표시가 있는 대중교통 시간은 일부 또는 전체를 직선거리로 어림한 값입니다. 위치·경로 자료 © OpenStreetMap contributors, OSRM.</p>
+</footer>
+
+<dialog id="compare" aria-labelledby="compare-title">
+  <div class="head"><h2 id="compare-title">관심 공고 비교</h2><button type="button" id="compare-close">닫기</button></div>
+  <p class="hint">필터와 상관없이 관심 공고를 모두 보여 줍니다. ‘가장 낮음’은 같은 표의 마감 전 공고끼리, 각 공고의 최저값으로 견준 것입니다.</p>
+  <div id="compare-body" tabindex="0" role="region" aria-label="비교표"></div>
+</dialog>
+
+<dialog id="config">
+  <form id="config-form">
+    <h2>내 정보</h2>
+    <p class="hint">지금 쓰는 이 기기의 브라우저에만 저장됩니다. 사이트를 만든 사람도, 같은 링크를 연 다른 사람도 볼 수 없습니다. 다른 기기와 이어지지 않고, 브라우저 기록을 지우면 함께 지워집니다. 직장 위치만 거리 계산을 위해 지도 서비스(OpenStreetMap·OSRM, 키를 넣었다면 ODsay)에 보냅니다. 여러 사람이 쓰는 PC에서는 저장하지 마세요.</p>
+    <div id="people"></div>
+    <p><button type="button" id="person-add">배우자·가족 추가</button></p>
+    <details>
+      <summary>선택: 외부 서비스 연결 키(API 키)</summary>
+      <p class="hint">내 이름으로 자료를 받아올 때 쓰는 개인 출입증입니다. 없어도 쓸 수 있습니다. 넣은 키는 이 브라우저에만 저장되고, 그 키를 발급한 서비스에만 보냅니다.</p>
+      <input name="naver_id" type="hidden"><input name="naver_secret" type="hidden">
+      <label>공공데이터포털 키 <span class="hint">시세 탭에서 고른 지역의 10년 실거래가를 바로 받아옵니다. 무료이고 활용신청이 필요합니다. <a href="https://www.data.go.kr/data/15126468/openapi.do" target="_blank" rel="noopener noreferrer">실거래가 신청</a></span>
+        <input name="myhome" type="password" autocomplete="off"></label>
+      <label>ODsay 키 <span class="hint">대중교통 시간을 어림값 대신 실제 경로로 계산합니다. ODsay에 이 사이트 주소를 웹(URI)으로 등록해야 합니다. <a href="https://lab.odsay.com" target="_blank" rel="noopener noreferrer">신청하기</a></span>
+        <input name="odsay" type="password" autocomplete="off"></label>
+    </details>
+    <details hidden>
+      <summary>비밀번호 바꾸기</summary>
+      <label>지금 비밀번호 <input id="pw-old" type="password" maxlength="200" autocomplete="current-password"></label>
+      <label>새 비밀번호 <span class="hint">8자 이상</span><input id="pw-new" type="password" maxlength="200" autocomplete="new-password"></label>
+      <p><button type="button" id="pw-go">비밀번호 바꾸기</button> <span id="pw-msg" class="hint" role="status"></span></p>
+    </details>
+    <details>
+      <summary>내 자료 옮기기와 지우기</summary>
+      <p class="hint">다른 휴대폰이나 PC에서 이어 쓰려면 파일로 저장해 그 기기에서 불러오세요. API 키는 파일에 넣지 않습니다.</p>
+      <p><button type="button" id="keep-save">파일로 저장</button> <button type="button" id="key-clear">API 키 지우기</button> <button type="button" id="keep-clear">이 기기에서 모두 지우기</button></p>
+      <label>저장한 파일 불러오기 <input type="file" id="keep-load" accept=".json,application/json"></label>
+      <p id="keep-msg" role="status"></p>
+    </details>
+    <p id="config-error" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="config-close">닫기</button>
+      <button class="primary">저장</button>
+    </div>
+  </form>
+</dialog>
+<script src="judge.js"></script>
+<script src="local.js"></script>
+<script src="app.js"></script>
+<script src="market.js"></script>
+</body>
+</html>
