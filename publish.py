@@ -104,7 +104,10 @@ def collect(store, m, minutes):
                 print("시세 건너뜀:", type(e).__name__, flush=True)
                 m.skip.add(m.now)
                 bad += 1
-    jobs = [threading.Thread(target=f, daemon=True) for f in (w.run, w.run_rules, prices)]      # run_rules 가 뉴스도 모은다
+    # 공고와 발표는 매번(한 시간), 법령 같은 수치 원문은 세 시간에 한 번만 다시 읽는다. run_rules 가 발표도 모은다
+    at = rulesup.load(app.RULES).get("at")
+    late = not at or (datetime.now() - datetime.fromisoformat(at)).total_seconds() > 2.5 * 3600
+    jobs = [threading.Thread(target=f, daemon=True) for f in (w.run, w.run_rules if late else w.run_news, prices)]
     for j in jobs:
         j.start()
     for j in jobs:

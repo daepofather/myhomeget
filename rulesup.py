@@ -117,7 +117,7 @@ def summary(t):
 def read_fund(i, amount):
     def go(t):
         top, k = summary(t), f"loan:{i}:"
-        v = pick(top, r"대출금리 (?:연 ?)?([\d.]+)% ?[~∼] ?(?:연 ?)?([\d.]+)%", ["a", "b"])
+        v = pick(top, r"대출금리 (?:연 ?)?([\d.]+)%? ?[~∼] ?(?:연 ?)?([\d.]+)%", ["a", "b"])
         out = {k + "rate": f"{v['a']}~{v['b']}%"}
         out |= {k + n: float(x) for n, x in pick(top[top.index("대출한도"):], *amount).items()}
         for word, name in (("DTI", "dti"), ("LTV", "ltv")):
@@ -133,7 +133,7 @@ def read_fund(i, amount):
 
 
 def amount_price(i):
-    return r"평가액이 [\d.]+억원\(신혼가구 또는 2자녀 이상 가구 ([\d.]+)억원\)" if i == "didim2" else r"평가액이 ([\d.]+)억원"
+    return r"평가액이 [\d.]+억원\(신혼가구 (?:또는|및) 2자녀 이상 가구 ([\d.]+)억원\)" if i == "didim2" else r"평가액이 ([\d.]+)억원"
 
 
 # (이름, 원문 주소, 읽는 방법)
@@ -192,8 +192,28 @@ def one_bank():
     return read_bank(pdf(annex(c.fetch(f"{LAW}LSW/admRulInfoR.do?admRulSeq={seq[1]}", timeout=60), "[별표 6]")))
 
 
+# 주택도시기금 사이트는 해외 서버(공유용 사이트의 수집)에서 열리지 않는다. 같은 내용을 싣는 국토교통부 마이홈포털에서 대신 읽는다
+MYHOME = "https://www.myhome.go.kr/hws/portal/cont/select"
+SAME = {"didim": "SteppingStoneLoanView.do", "didim2": "SteppingStoneLoanView.do", "baby": "BabySpecialCaseStepStoneLoneView.do",
+        "rent": "SupLeaseLoanView.do", "rent_baby": "BabySpecialCaseCrutchLoneView.do"}
+_via, _down = {}, []             # 대신 읽은 주소, 기금 사이트가 열리지 않은 때
+
+
 def one_fund(i, path, amount):
-    return read_fund(i, amount)(flat(c.fetch(FUND + path)))
+    _via.pop(i, None)
+    try:
+        if _down and time.monotonic() - _down[-1] < 900:         # 안 열리는 사이트를 상품마다 기다리지 않는다
+            raise OSError("쉬는 중")
+        return read_fund(i, amount)(flat(c.fetch(FUND + path)))
+    except OSError:
+        if not (_down and time.monotonic() - _down[-1] < 900):
+            _down.append(time.monotonic())
+        if i not in SAME:
+            raise
+    t = re.sub(r"최고 (\d+)천만원 이내\(수도권은 ([\d.]+)억원 이내\)", lambda m: f"수도권 {m[2]}억원, 수도권 외 {int(m[1]) / 10}억원", flat(c.fetch(MYHOME + SAME[i])))
+    got = read_fund(i, amount)(t)
+    _via[i] = MYHOME + SAME[i]
+    return got
 
 
 # ---------- 보도자료에서 바뀐 값 찾기 ----------
@@ -319,7 +339,9 @@ def update(state, releases, step=lambda s: None):
     with ThreadPoolExecutor(3) as p:
         got = list(p.map(run, jobs))
     report, first = [], len(jobs) - len(news)
+    via = {n: _via[i] for n, i, _, _ in FUNDS if i in _via}
     for (name, url, _), (v, error) in zip(jobs[:first], got):
+        url = via.get(name, url)
         changed, held = compare(state, name, url, v, now) if v else ([], [])
         state["log"] += changed
         for h in held:
