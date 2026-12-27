@@ -8,7 +8,7 @@
 <meta name="robots" content="noindex">
 <title>내집마련</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=511bd8675e">
+<link rel="stylesheet" href="style.css?v=9fc4aba44a">
 </head>
 <body class="locked">
 <form id="lock" hidden>
@@ -70,6 +70,11 @@
 </div>
 
 <div class="layout" id="policy" hidden>
+  <section id="p-fit" class="top dash" aria-labelledby="p-fit-title" hidden>
+    <div class="head"><h2 id="p-fit-title">내 예산으로 살 수 있는 지역 TOP 5</h2><button type="button" id="fit-info">내 정보 열기</button></div>
+    <div class="find" id="fit-in"></div>
+    <div id="fit-out" aria-live="polite"></div>
+  </section>
   <section id="p-dash" class="top dash" aria-labelledby="p-dash-title" hidden>
     <div class="head"><h2 id="p-dash-title">규제·대출 기준 한눈에 보기</h2><span class="hint" id="p-dash-at" aria-live="polite"></span><button type="button" class="primary" id="p-update" hidden>수치 업데이트</button></div>
     <div id="p-dash-body"></div>
@@ -243,8 +248,8 @@
   </form>
 </dialog>
 <script src="judge.js?v=858456caa0"></script>
-<script src="local.js?v=a28d8ea3b5"></script>
-<script src="app.js?v=4dea96b2ca"></script>
+<script src="local.js?v=ffbc73d43e"></script>
+<script src="app.js?v=5072d6ea48"></script>
 <script src="market.js?v=8d01cb6ecc"></script>
 </body>
 </html>

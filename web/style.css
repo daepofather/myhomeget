@@ -415,3 +415,17 @@ a.btn:hover { border-color: var(--accent); color: var(--accent); }
   .dash .head button { padding: 5px 11px; font-size: 14px; }
 }
 .nope { margin-top: 10px; font-size: 14px; }
+
+/* 예산에 맞는 지역 */
+.fit-max { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin: 12px 0 0; background: var(--line); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.fit-max div { background: var(--tint); padding: 9px 13px; } .fit-max dt { font-size: 14px; } .fit-max dd { margin: 0; font-size: 20px; font-weight: 700; line-height: 1.35; }
+.fit-max small { display: block; font-size: 13px; font-weight: 400; }
+.fit-list { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.fit-list button { width: 100%; white-space: normal; text-align: left; padding: 10px 14px; display: grid; grid-template-columns: 22px minmax(170px, 1.3fr) repeat(4, minmax(0, 1fr)); gap: 4px 12px; align-items: start; }
+.fit-list b { font-size: 16px; } .fit-list span { min-width: 0; font-size: 14px; } .fit-list small { display: block; font-size: 13px; color: inherit; }
+.fit-list strong { font-size: 16px; font-variant-numeric: tabular-nums; } .fit-list .ztag { font-size: 13px; padding: 0 7px; }
+@media (max-width: 760px) {
+  .fit-max div { padding: 7px 8px; } .fit-max dt { font-size: 13px; min-height: 38px; } .fit-max dd { font-size: 15px; letter-spacing: -.03em; white-space: nowrap; }
+  .dash #fit-in label { grid-column: span 3; } .dash #fit-in label:last-child { grid-column: 1 / -1; }
+  .fit-list button { grid-template-columns: 22px repeat(2, minmax(0, 1fr)); } .fit-list .fit-name { grid-column: 2 / -1; } .fit-list button > :nth-child(3), .fit-list button > :nth-child(5) { grid-column: 2; }
+}

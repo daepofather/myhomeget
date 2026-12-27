@@ -775,6 +775,93 @@ function maxOf(l, where, buyer, price) {
 }
 /** 해마다 갚을 수 있는 돈(만원)으로 빌릴 수 있는 원금(억). 원리금균등 30년 */
 const byPay = (year, rate) => { const r = rate / 1200, n = 360; return (year / 12) * (r ? (1 - (1 + r) ** -n) / r : n) / 1e4; };
+/** 집값 p(억)에 걸리는 대출 한도들 [억, 이유]. debt 는 한 해에 이미 갚고 있는 돈(만원) */
+function limitsOf(l, where, buyer, p, income, r, debt = 0) {
+  const rate = ltvOf(l, where, buyer), dti = dtiOf(l, where, buyer), dsr = dsrOf(l), top = maxOf(l, where, buyer, p), known = income > 0 && r > 0 && r < 30;
+  return [
+    [p * rate / 100, `집값의 ${rate}%`], top !== null && [top, `금액 상한 ${top}억원에 걸림`],
+    known && dsr !== null && [byPay(Math.max(0, income * dsr / 100 - debt), r + rules.stress[where]), `소득에 따른 DSR ${dsr}%에 걸림`],
+    known && dti !== null && [byPay(Math.max(0, income * dti / 100 - debt), r), `소득에 따른 DTI ${dti}%에 걸림`]].filter(Boolean);
+}
+const lowest = (list) => list.reduce((a, b) => (b[0] < a[0] ? b : a));
+
+/* ---------- 내 예산으로 살 수 있는 지역 ---------- */
+const FIT = { cash: null, debt: null }; // 이번 화면에서만 쓰는 값. 저장은 내 정보에서 한다
+const B = { size: "84", area: "", sort: "", ...JSON.parse(localStorage.getItem("fit1") || "{}") };
+const HOMELOANS = ["bank", "second", "hf", "didim", "didim2", "wed", "baby"], METRO = ["서울", "경기", "인천"];
+let prices1 = null;
+/** 1주택 기준 취득세(지방교육세·농어촌특별세 포함)와 중개보수 상한(부가세 별도). 억 단위 */
+function costOf(p, size) {
+  const t = p <= 6 ? 1 : p <= 9 ? p * 2 / 3 - 3 : 3, fee = p < 0.5 ? Math.min(p * 0.006, 0.0025) : p < 2 ? Math.min(p * 0.005, 0.008) : p < 9 ? p * 0.004 : p < 12 ? p * 0.005 : p < 15 ? p * 0.006 : p * 0.007;
+  return p * (t * 1.1 + (+size > 85 ? 0.2 : 0)) / 100 + fee;
+}
+/** 이 값의 집을 살 때 필요한 돈. 받을 수 없는 대출이면 대출 0 */
+function planOf(l, where, p, size) {
+  const rate = ltvOf(l, where, R.buyer), closed = !rate || (l.price && p > l.price) || (l.src.includes("fund") && +size > 85);
+  const [loan, why] = closed ? [0, "이 대출은 받을 수 없어 대출 없이 계산"] : lowest(limitsOf(l, where, R.buyer, p, Number(mine.income), Number(mine.rate), Number(FIT.debt) * 12));
+  return { loan, why, cost: costOf(p, size), need: p - loan + costOf(p, size) };
+}
+/** 비어 있는 칸을 내 정보로 채운다. 사용자가 고친 값은 건드리지 않는다 */
+function fitFill() {
+  const ps = config?.people || [], sum = (k) => { const v = ps.map((p) => p[k]).filter((x) => Number.isFinite(x)); return v.length ? v.reduce((a, b) => a + b, 0) : ""; };
+  FIT.cash ??= sum("cash"); FIT.debt ??= sum("debt");
+  if (mine.income === "" && !mine.typed) { const home = Math.max(0, ...ps.map((p) => p.income || 0)), each = sum("own_income") || 0; if (Math.max(home, each)) mine.income = String(Math.max(home, each) * 12); }
+}
+async function loadFit() { prices1 = (await api("/api/market")).regions; if (rules) renderFit(); }
+function renderFit() {
+  $("#p-fit").hidden = !rules || !prices1;
+  if (!rules || !prices1) return;
+  fitFill();
+  const keep = () => localStorage.setItem("fit1", JSON.stringify(B)), works = goers(), live = (config?.people || []).map((p) => p.sido).filter(Boolean);
+  const loans = rules.loans.filter((l) => HOMELOANS.includes(l.id)), loanId = loans.some((l) => l.id === R.loan) ? R.loan : "bank";
+  const areas = [["전국", "전국"], ["수도권", "수도권"], ...SIDOS.filter((s) => s !== "전국").map((s) => [s, s])], home = !live.length || live.some((s) => METRO.includes(s)) ? "수도권" : { 광주: "광주·전남", 전남: "광주·전남" }[live[0]] || live[0];
+  const where = areas.some(([k]) => k === B.area) ? B.area : home, sorts = [...(works.length ? [["near", "직장에서 가까운 순"]] : []), ["high", "예산 안에서 비싼 순"], ["left", "현금이 많이 남는 순"]], sort = sorts.some(([k]) => k === B.sort) ? B.sort : sorts[0][0];
+  const pick = (label, id, value, list, set) => { const s = el("select", { id, onchange: (e) => { set(e.target.value); renderFit(); $("#" + id)?.focus(); } }, list.map(([v, t]) => el("option", { value: v }, t))); s.value = value; return el("label", {}, label, s); };
+  const num = (label, id, value, step, set) => el("label", {}, label, el("input", { id, type: "number", min: "0", step, inputmode: "decimal", value: value ?? "", oninput: (e) => { set(e.target.value); answer(); } }));
+  const both = (k) => (v) => { R[k] = v; renderFind(); };
+  $("#fit-in").replaceChildren(
+    num("보유 현금(만원)", "fit-cash", FIT.cash, "100", (v) => { FIT.cash = v; }), num("연 소득 합계(만원)", "fit-income", mine.income, "100", (v) => { mine.income = v; mine.typed = true; if ($("#r-income")) renderFind(); }),
+    num("매달 갚는 빚(만원)", "fit-debt", FIT.debt, "10", (v) => { FIT.debt = v; }), num("예상 금리(%)", "fit-rate", mine.rate, "0.1", (v) => { mine.rate = v; if ($("#r-rate")) renderFind(); }),
+    pick("구입자", "fit-buyer", R.buyer, rules.buyers, both("buyer")), pick("대출 종류", "fit-loan", loanId, loans.map((l) => [l.id, l.name]), both("loan")),
+    pick("전용면적", "fit-size", B.size, [["59", "59㎡"], ["84", "84㎡"], ["114", "114㎡"]], (v) => { B.size = v; keep(); }), pick("찾을 지역", "fit-area", where, areas, (v) => { B.area = v; keep(); }), pick("순서", "fit-sort", sort, sorts, (v) => { B.sort = v; keep(); }));
+  const answer = () => {
+    const l = loans.find((x) => x.id === loanId), cash = Number(FIT.cash) / 1e4, r = Number(mine.rate), income = Number(mine.income);
+    if (FIT.cash === "" || !(cash >= 0)) return $("#fit-out").replaceChildren(el("p", { class: "nudge" }, "보유 현금을 넣으면 살 수 있는 지역이 나옵니다. ‘내 정보’에 저장해 두면 다음부터 저절로 채워집니다."));
+    const most = Object.fromEntries(Object.keys(ZONE).map((z) => { let best = 0; for (let p = 10; p <= 10000; p += 5) if (planOf(l, z, p / 100, B.size).need <= cash) best = p / 100; return [z, best]; }));
+    const rows = [], few = [];
+    for (const [k, v] of Object.entries(prices1)) {
+      const [s, n] = k.split("|"), m = v.mid?.[B.size];
+      if (where !== "전국" && (where === "수도권" ? !METRO.includes(s) : s !== where)) continue;
+      if (!m || m[1] < 5) { few.push(k); continue; }
+      const got = zoneOf(s, n === s ? "" : n, ""), z = got === "part" ? "reg" : got, p = m[0] / 1e4, x = planOf(l, z, p, B.size); // 일부만 규제지역이면 더 빡빡한 규제지역 기준으로 본다
+      const far = v.c && works.length ? works.map((w) => { const f = Math.PI / 180, a = Math.sin((w.lat - v.c[0]) * f / 2) ** 2 + Math.cos(w.lat * f) * Math.cos(v.c[0] * f) * Math.sin((w.lon - v.c[1]) * f / 2) ** 2; return Math.round(12742 * Math.asin(Math.sqrt(a))); }) : [];
+      rows.push({ k, s, n, z, part: got === "part", p, count: m[1], ...x, left: cash - x.need, far, sum: far.reduce((a, b) => a + b, 0) });
+    }
+    const ok = rows.filter((x) => x.left >= 0).sort((a, b) => (sort === "near" ? a.sum - b.sum || b.p - a.p : sort === "left" ? b.left - a.left : b.p - a.p)), list = ok.slice(0, 5);
+    const near = !ok.length && [...rows].sort((a, b) => b.left - a.left)[0], pay = (loan) => { const i = r / 1200; return loan * 1e4 * (i ? i / (1 - (1 + i) ** -360) : 1 / 360); };
+    const cell = (label, value, note) => el("span", {}, el("small", {}, label), el("strong", {}, value), note && el("small", {}, note));
+    $("#fit-out").replaceChildren(...[
+      el("dl", { class: "fit-max" }, Object.entries(most).map(([z, p]) => el("div", {}, el("dt", {}, ZONE[z]), el("dd", {}, p >= 100 ? "100억 이상" : p ? eok(p).replace("만원", "만") : "없음"), el("small", {}, !p || p >= 100 ? "" : planOf(l, z, p, B.size).loan > 0 ? `대출 ${shortWon(planOf(l, z, p, B.size).loan * 1e4)}` : "대출 없이")))),
+      el("p", { class: "memo" }, `위는 내 조건으로 살 수 있는 가장 비싼 집값입니다. ${where}에서 전용 ${B.size}㎡ 중간 가격이 예산 안인 곳은 ${rows.length}곳 가운데 `, el("b", {}, `${ok.length}곳`), "입니다."),
+      list.length > 0 && el("ol", { class: "fit-list" }, list.map((x, i) => el("li", {}, el("button", { type: "button", onclick: () => { show("market"); stateText(); goto(x.s, x.k); scrollTo(0, 0); } }, el("b", {}, i + 1),
+        el("span", { class: "fit-name" }, el("b", {}, x.s === x.n ? x.s : `${x.s} ${x.n}`), " ", el("span", { class: "ztag " + (x.z === "reg" ? "hot" : "free") }, x.part ? "일부 규제지역" : x.z === "reg" ? "규제지역" : "비규제지역"), x.far.length > 0 && el("small", {}, works.map((w, j) => `${w.who} 직장 ${x.far[j]}km`).join(" · "))),
+        cell("중간 가격", eok(Math.round(x.p * 100) / 100), `1년 ${x.count.toLocaleString()}건`), cell("최대 대출", x.loan > 0 ? eok(Math.floor(x.loan * 100) / 100) : "없음", x.loan > 0 && r > 0 ? `매달 약 ${Math.round(pay(x.loan)).toLocaleString()}만원` : ""),
+        cell("필요한 내 돈", eok(Math.ceil(x.need * 100) / 100), "세금·중개비 포함"), cell("남는 현금", eok(Math.floor(x.left * 100) / 100)))))),
+      !list.length && el("p", { class: "nudge" }, near ? `지금 조건으로는 중간 가격의 집을 살 수 있는 곳이 없습니다. 가장 가까운 곳은 ${near.s === near.n ? near.s : `${near.s} ${near.n}`}이고 ${eok(Math.ceil(-near.left * 100) / 100)}이 모자랍니다. 지역을 넓히거나 더 작은 면적을 골라 보세요.` : "이 지역에는 견줄 거래가 모자랍니다."),
+      el("p", { class: "memo" }, [!(income > 0) && "연 소득이 비어 있어 소득에 따른 대출 한도(DSR·DTI)는 빼고 계산했습니다. 실제 대출은 더 적을 수 있습니다.", l.note, R.buyer === "multi" ? "다주택자 취득세 중과는 넣지 않았습니다. 실제 세금은 훨씬 많을 수 있습니다." : ""].filter(Boolean).join(" ")),
+      el("details", { class: "cite" }, el("summary", {}, "계산 방법과 주의할 점"), el("ul", {}, [
+        "중간 가격은 최근 1년 실거래(국토교통부)를 비싼 순으로 세웠을 때 가운데 값입니다. 같은 지역에도 더 싸거나 비싼 단지가 있습니다.",
+        "대출은 최대로 받고 30년 동안 나눠 갚는 것으로 봤습니다. 실제 한도는 은행 심사로 정해집니다.",
+        "필요한 내 돈에는 1주택 기준 취득세와 중개보수 상한을 더했습니다. 이사비·수리비·중개보수 부가세는 뺐습니다.",
+        "일부 구만 규제지역인 시는 더 엄격한 규제지역 기준으로 계산했습니다. 직장까지는 지역 가운데에서 잰 직선거리입니다.",
+        "대출이 금지되거나, 집값·면적 조건에 맞지 않거나, 은행마다 비율이 다른 경우(지방 다주택)는 대출 없이 계산했습니다.",
+        few.length > 0 && `이 면적의 1년 거래가 5건이 안 되는 ${few.length}곳은 뺐습니다.`].filter(Boolean).map((t) => el("li", {}, t)))),
+      el("p", { class: "memo" }, el("b", {}, "예산으로만 고른 참고 목록입니다. 집값 전망이나 매수 권유가 아닙니다.")),
+    ].filter(Boolean));
+  };
+  answer();
+}
+$("#fit-info").onclick = () => $("#open-config").click();
 /** 고른 지역·대출·구입자·집값에 맞는 기준 */
 function renderFind() {
   localStorage.setItem("rules1", JSON.stringify(R));
@@ -782,7 +869,7 @@ function renderFind() {
   if (!cities.includes(R.city)) R.city = "";
   if (!gus.includes(R.gu)) R.gu = "";
   if (!buy.some((l) => l.id === R.loan)) R.loan = "bank";
-  const pick = (label, key, list) => { const s = el("select", { onchange: (e) => { R[key] = e.target.value; if (key === "sido") R.city = R.gu = ""; if (key === "city") R.gu = ""; renderFind(); $(`#r-${key}`)?.focus(); }, id: `r-${key}` }, list.map(([v, t]) => el("option", { value: v }, t))); s.value = R[key]; return el("label", {}, label, s); };
+  const pick = (label, key, list) => { const s = el("select", { onchange: (e) => { R[key] = e.target.value; if (key === "sido") R.city = R.gu = ""; if (key === "city") R.gu = ""; renderFind(); renderFit(); $(`#r-${key}`)?.focus(); }, id: `r-${key}` }, list.map(([v, t]) => el("option", { value: v }, t))); s.value = R[key]; return el("label", {}, label, s); };
   const num = (label, id, value, step, set) => el("label", {}, label, el("input", { id, type: "number", min: "0", step, inputmode: "decimal", value, oninput: (e) => { set(e.target.value); answer(); } }));
   $("#r-find").replaceChildren(...[
     pick("시·도", "sido", SIDOS.filter((s) => s !== "전국").map((s) => [s, s])),
@@ -790,19 +877,14 @@ function renderFind() {
     gus.length > 0 && pick("구", "gu", [["", "선택 안 함"], ...gus.map((c) => [c, c])]),
     pick("대출 종류", "loan", buy.map((l) => [l.id, l.name])), pick("구입자", "buyer", rules.buyers),
     num("집값(억원)", "r-price", R.price, "0.1", (v) => { R.price = v; localStorage.setItem("rules1", JSON.stringify(R)); }),
-    num("연 소득(만원)", "r-income", mine.income, "100", (v) => { mine.income = v; }), num("예상 금리(%)", "r-rate", mine.rate, "0.1", (v) => { mine.rate = v; })].filter(Boolean));
+    num("연 소득(만원)", "r-income", mine.income, "100", (v) => { mine.income = v; mine.typed = true; renderFit(); }), num("예상 금리(%)", "r-rate", mine.rate, "0.1", (v) => { mine.rate = v; renderFit(); })].filter(Boolean));
   const answer = () => {
     const where = zoneOf(R.sido, R.city, R.gu), name = [R.sido, R.city, R.gu].filter(Boolean).join(" "), l = buy.find((x) => x.id === R.loan);
     if (where === "part") return $("#r-answer").replaceChildren(el("p", { class: "nudge" }, `${name}에는 규제지역과 아닌 곳이 섞여 있습니다. ${gus.length ? "구" : "시·군·구"}까지 골라 주세요.`));
     const rate = ltvOf(l, where, R.buyer), dti = dtiOf(l, where, R.buyer), dsr = dsrOf(l), p = Number(R.price), ok = p > 0 && p <= 500;
     if (rate === undefined || (l.price && ok && p > l.price)) return $("#r-answer").replaceChildren(el("p", { class: "nudge" }, rate === undefined ? `${l.name}은 이 구입자 조건으로 받을 수 없습니다. ${l.note}` : `${l.name}은 ${l.price}억원 이하 집에만 받을 수 있습니다.`));
     const income = Number(mine.income), r = Number(mine.rate), known = income > 0 && r > 0 && r < 30, stress = dsr === null ? 0 : rules.stress[where];
-    const limits = ok && rate !== null ? [
-      [p * rate / 100, `집값의 ${rate}%`],
-      maxOf(l, where, R.buyer, p) !== null && [maxOf(l, where, R.buyer, p), `금액 상한 ${maxOf(l, where, R.buyer, p)}억원에 걸림`],
-      known && dsr !== null && [byPay(income * dsr / 100, r + stress), `소득에 따른 DSR ${dsr}%에 걸림`],
-      known && dti !== null && [byPay(income * dti / 100, r), `소득에 따른 DTI ${dti}%에 걸림`]].filter(Boolean) : [];
-    const [max, why] = limits.length ? limits.reduce((a, b) => (b[0] < a[0] ? b : a)) : [null, ok ? "정부가 정한 비율 없음" : "집값을 넣어 주세요"];
+    const [max, why] = ok && rate !== null ? lowest(limitsOf(l, where, R.buyer, p, income, r)) : [null, ok ? "정부가 정한 비율 없음" : "집값을 넣어 주세요"];
     const cell = (label, value, note) => el("div", {}, el("dt", {}, label), el("dd", {}, value, note && el("small", {}, note)));
     const bar = max !== null && el("i"); if (bar) bar.style.width = `${Math.min(100, max / p * 100)}%`;
     $("#r-answer").replaceChildren(el("div", { class: "verdict" },
@@ -912,7 +994,7 @@ function renderDash() {
     ...ruleReport(),
   ].filter(Boolean));
   if (open && $(".read")) $(".read").open = true;
-  renderFind();
+  fitFill(); renderFind(); loadFit().catch(() => {});
 }
 function renderPolicy() {
   const redo = () => { policyMore = 50; localStorage.setItem("policy1", JSON.stringify(G)); renderPolicy(); };
@@ -966,7 +1048,7 @@ show(only ? "board" : view);
 async function load() {
   loadedAt = Date.now();
   const j = await api("/api/notices");
-  all = j.notices; dataAt = j.at; today = j.today; to = j.to; steps = j.steps; useNaver = j.naver; tripOn = Boolean(j.trips);
+  all = j.notices; dataAt = j.at; today = j.today; to = j.to; if (rules && prices1) setTimeout(renderFit); steps = j.steps; useNaver = j.naver; tripOn = Boolean(j.trips);
   visit(); filters(); render();
 }
 let timer = 0, status = null, loadedAt = 0, dataAt = null;
@@ -1040,11 +1122,11 @@ const FIELDS = [
   ["dependents", "부양가족 수(본인 제외)", "number"], ["homeless_since", "집을 판 날(있었다면)", "date"],
   ["won_5y", "세대 5년 내 당첨", YN], ["houses", "세대 보유 주택 수", "number"],
   ["family", "가구원 수(본인 포함)", "number"], ["own_income", "본인 월소득(세전, 만원)", "number"], ["income", "가구 월소득 합계(세전, 만원)", "number"],
-  ["asset", "가구 총자산(빚 뺀 금액, 만원)", "number"], ["car", "자동차가액(없으면 0, 만원)", "number"],
+  ["asset", "가구 총자산(빚 뺀 금액, 만원)", "number"], ["car", "자동차가액(없으면 0, 만원)", "number"], ["cash", "집 사는 데 쓸 현금(만원)", "number"], ["debt", "매달 갚는 대출 원리금(만원)", "number"],
   ["married", "혼인 신고함", YN], ["married_on", "혼인 신고일", "date"], ["engaged", "결혼 예정", YN],
   ["spouse_account_open", "배우자 통장 가입일", "date"],
 ];
-const TIPS = { family: "혼자 살면 1. 같이 사는 배우자·부모·자녀를 셉니다", own_income: "청년·예비신혼 공고는 이 금액으로 봅니다", asset: "부동산·예금·자동차를 더하고 빚을 뺀 금액", car: "보험개발원 차량기준가액. 여러 대면 가장 비싼 차" };
+const TIPS = { family: "혼자 살면 1. 같이 사는 배우자·부모·자녀를 셉니다", own_income: "청년·예비신혼 공고는 이 금액으로 봅니다", asset: "부동산·예금·자동차를 더하고 빚을 뺀 금액", car: "보험개발원 차량기준가액. 여러 대면 가장 비싼 차", cash: "예금과 돌려받을 전세보증금을 더한 금액. 정책 탭의 예산 계산에 씁니다", debt: "신용대출·자동차 할부 등. 없으면 0" };
 function personFields(p, i) {
   return el("fieldset", { "data-i": i }, el("legend", {}, p.name), SHARE && i > 0 && el("button", { type: "button", onclick: (e) => e.target.closest("fieldset").remove() }, "이 사람 빼기"), el("div", { class: "fields" }, FIELDS.map(([k, label, t]) => {
     const v = p[k], id = `p${i}-${k}`;
@@ -1066,7 +1148,7 @@ function whoOptions() {
     poor.length && `${poor.map((p) => p.name).join(", ")}: 가구원 수·월소득·총자산·자동차가액을 ‘내 정보’에 넣으면 임대 공고의 소득·자산 기준을 맞춰 봅니다.`,
     where.length && `${where.map((p) => p.name).join(", ")}: 거주 시·군을 ‘내 정보’에 넣어야 해당지역인지 알 수 있습니다.`].filter(Boolean).join(" ");
 }
-async function loadConfig() { config = await api("/api/config"); whoOptions(); }
+async function loadConfig() { config = await api("/api/config"); whoOptions(); FIT.cash = FIT.debt = null; mine.income = ""; mine.typed = false; if (rules) { fitFill(); renderFind(); renderFit(); } }
 $("#open-config").onclick = async () => {
   if (!config) await loadConfig();
   $("#people").replaceChildren(...config.people.map(personFields));
@@ -1125,7 +1207,7 @@ function showLock(ready = true) {
   making = !ready;
   clearTimeout(timer);
   document.body.classList.add("locked");
-  mine.income = ""; ruleAt = null; all = []; to = []; steps = []; today = month = day = ""; config = null; opened.clear(); news = []; newsTop = []; newsPolicy = []; newsSupply = []; policies = []; topics = []; rules = null; for (const x of ["#n-policy-list", "#n-supply-list", "#p-list", "#p-topic", "#p-from", "#p-dash-body", "#todo-list"]) $(x).replaceChildren(); newsAt = null;
+  mine.income = ""; mine.typed = false; FIT.cash = FIT.debt = prices1 = null; $("#p-fit").hidden = true; $("#fit-in").replaceChildren(); $("#fit-out").replaceChildren(); ruleAt = null; all = []; to = []; steps = []; today = month = day = ""; config = null; opened.clear(); news = []; newsTop = []; newsPolicy = []; newsSupply = []; policies = []; topics = []; rules = null; for (const x of ["#n-policy-list", "#n-supply-list", "#p-list", "#p-topic", "#p-from", "#p-dash-body", "#todo-list"]) $(x).replaceChildren(); newsAt = null;
   if (typeof clearMarket === "function") clearMarket();
   $("#p-dash").hidden = $("#todo").hidden = true; $("#todo-at").textContent = $("#p-dash-at").textContent = "";
   $("#n-list").replaceChildren(); $("#n-top-list").replaceChildren(); $("#n-press").replaceChildren(); $("#n-sido").replaceChildren(); $("#n-city").replaceChildren();

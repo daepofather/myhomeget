@@ -38,7 +38,7 @@ window.localApi = (() => {
   }
 
   /* ----- 내 정보 ----- */
-  const DATES = ["birth", "married_on", "homeless_since", "account_open", "spouse_account_open"], NUMS = ["payments", "deposit", "dependents", "houses", "family", "own_income", "income", "asset", "car"], YES = ["homeless", "householder", "married", "engaged", "won_5y"];
+  const DATES = ["birth", "married_on", "homeless_since", "account_open", "spouse_account_open"], NUMS = ["payments", "deposit", "dependents", "houses", "family", "own_income", "income", "asset", "car", "cash", "debt"], YES = ["homeless", "householder", "married", "engaged", "won_5y"];
   function clean(list) {
     if (!Array.isArray(list) || !list.length || list.length > 4) throw new Error("사람 정보 형식이 올바르지 않습니다");
     return list.map((r) => {
