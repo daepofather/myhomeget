@@ -251,9 +251,10 @@ window.localApi = (() => {
     const at = codes.list.findIndex((x) => x.k === k), spec = codes.list[at];
     if (!spec) throw new Error("없는 지역입니다");
     const got = await file(`m/${at}`), size = (tops) => (tops[area] ? area : SIZES.map((x) => x[0]).find((x) => tops[x]) || null), choose = (tops) => { const l = tops[size(tops)]?.list || []; return l.find((t) => t.key === apt) || l[0]; };
-    if (!keys().myhome) {
+    if (!keys().myhome || got?.months >= 120) { // 모아 둔 10년 치가 있으면 내 키로 다시 받지 않는다
+      if (job && job.k !== k) stopJob();
       if (!got) return { k, left: 1, months: 12, tops: {}, n: 0, apt: null, note: "이 지역 시세는 아직 모으지 못했습니다. ‘내 정보’에 내 공공데이터포털 키를 넣으면 바로 볼 수 있습니다." };
-      const { apts, ...rest } = got, pick = choose(got.tops); return { k, ...rest, area: size(got.tops), left: 0, short: got.months < 120, note: "", apt: pick ? apts[pick.key] : null };
+      const { apts, ...rest } = got, pick = choose(got.tops); return { k, ...rest, area: size(got.tops), left: 0, short: got.months < 120, ten: got.months < 120 ? (await file("market"))?.ten || 0 : 0, note: "", apt: pick ? apts[pick.key] : null };
     }
     const j = await open(k, spec, codes), span = months(120), left = new Set(lack(j, span).map((x) => x[1])).size;
     if (!j.sum && !lack(j, months(12)).length) { j.sum = summary(deals(j, months(12))); if (j.sum.order.length) put("market", { ...get("market", {}), [k]: { p84: j.sum.p84, n: j.sum.n, top: j.sum.tops[j.sum.order[0]].list[0].name } }); }

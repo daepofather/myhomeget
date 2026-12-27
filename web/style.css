@@ -349,8 +349,8 @@ figure { margin: 18px 0 4px; } figcaption { display: flex; flex-wrap: wrap; gap:
 #m-names { margin: 12px 0; }
 
 /* 대장아파트 순위 */
-.rank { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
-.rank button { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 10px 12px; }
+.rank { list-style: none; margin: 10px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.rank button { width: 100%; white-space: normal; display: flex; align-items: center; gap: 12px; text-align: left; padding: 10px 12px; }
 .rank button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rank button small { display: block; font-size: 13px; color: inherit; }
 .rank button strong { white-space: nowrap; }

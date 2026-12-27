@@ -94,7 +94,7 @@ function drawSpot() {
   const name = M.k.split("|").filter((x, i, a) => a.indexOf(x) === i).join(" "), head = el("h2", {}, name);
   if (!spot || spot.k !== M.k) return box.replaceChildren(...[head, need || el("p", {}, "불러오는 중…")]);
   const wait = !need && spot.left > 0 && el("p", { class: "nudge" }, spot.note === "quota" ? "오늘 받을 수 있는 횟수를 다 썼습니다. 나머지 기간은 내일 받습니다." : spot.note === "apply" ? "이 키로는 실거래가 신청이 아직 승인되지 않았습니다" : spot.note ? spot.note : `국토교통부에서 10년 치를 받는 중입니다. ${(spot.total || spot.months) - spot.left}/${spot.total || spot.months}개월`);
-  const more = !need && spot.short && el("p", { class: "nudge" }, "최근 1년 거래입니다. ‘내 정보 → 외부 서비스 연결 키’에 내 공공데이터포털 키를 넣으면 10년 치를 볼 수 있습니다.");
+  const more = !need && spot.short && el("p", { class: "nudge" }, `최근 1년 거래입니다. 이 지역의 10년 치는 자동으로 채우는 중입니다(전국 230곳 가운데 ${spot.ten || 0}곳 완료). 바로 보려면 ‘내 정보 → 외부 서비스 연결 키’에 내 공공데이터포털 키를 넣으세요.`);
   if (!spot.apt) return box.replaceChildren(...[head, need, wait, !need && !spot.left && el("p", {}, spot.n ? "최근 1년에 전용 59·84·114㎡ 거래가 없어 견줄 만한 단지가 없습니다." : "최근 1년 동안 신고된 아파트 매매가 없습니다.")].filter(Boolean));
   const a = spot.apt, kinds = {};
   for (const d of a.deals) (kinds[Math.floor(d[2])] ||= []).push(d);
