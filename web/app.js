@@ -696,7 +696,7 @@ function newsItem(a) {
 }
 function renderTop() {
   $("#n-top").hidden = !newsTop.length; $("#n-policy").hidden = !newsPolicy.length; $("#n-supply").hidden = !newsSupply.length;
-  $("#n-top-at").textContent = `${newsNow.slice(11, 16)} 기준 · ${SHARE ? "3시간" : "30분"}마다 갱신`;
+  $("#n-top-at").textContent = `${newsNow.slice(11, 16)} 기준 · ${SHARE ? "1시간" : "30분"}마다 갱신`;
   for (const [id, list] of [["#n-top-list", newsTop], ["#n-policy-list", newsPolicy], ["#n-supply-list", newsSupply]]) $(id).replaceChildren(...list.map((a) => el("li", {}, el("div", {}, link(a.url, a.title) || a.title,
     el("p", {}, el("b", {}, a.press), offices.includes(a.press) && el("span", { class: "tag" }, "정부 발표"), el("time", { datetime: a.at }, ago(a.at, offices.includes(a.press))), (a.topics || []).map((t) => el("span", { class: "tag" }, t)),
       a.presses > 1 && el("span", {}, `부처 ${a.presses}곳이 다룬 ‘${a.talk}’`), a.rank && el("span", { class: "hot" }, `많이 본 ${a.rank}위`))))));
@@ -790,7 +790,7 @@ function renderFind() {
     gus.length > 0 && pick("구", "gu", [["", "선택 안 함"], ...gus.map((c) => [c, c])]),
     pick("대출 종류", "loan", buy.map((l) => [l.id, l.name])), pick("구입자", "buyer", rules.buyers),
     num("집값(억원)", "r-price", R.price, "0.1", (v) => { R.price = v; localStorage.setItem("rules1", JSON.stringify(R)); }),
-    num("부부 연 소득(만원, 선택)", "r-income", mine.income, "100", (v) => { mine.income = v; }), num("예상 금리(%)", "r-rate", mine.rate, "0.1", (v) => { mine.rate = v; })].filter(Boolean));
+    num("연 소득(만원)", "r-income", mine.income, "100", (v) => { mine.income = v; }), num("예상 금리(%)", "r-rate", mine.rate, "0.1", (v) => { mine.rate = v; })].filter(Boolean));
   const answer = () => {
     const where = zoneOf(R.sido, R.city, R.gu), name = [R.sido, R.city, R.gu].filter(Boolean).join(" "), l = buy.find((x) => x.id === R.loan);
     if (where === "part") return $("#r-answer").replaceChildren(el("p", { class: "nudge" }, `${name}에는 규제지역과 아닌 곳이 섞여 있습니다. ${gus.length ? "구" : "시·군·구"}까지 골라 주세요.`));
@@ -803,24 +803,73 @@ function renderFind() {
       known && dsr !== null && [byPay(income * dsr / 100, r + stress), `소득에 따른 DSR ${dsr}%에 걸림`],
       known && dti !== null && [byPay(income * dti / 100, r), `소득에 따른 DTI ${dti}%에 걸림`]].filter(Boolean) : [];
     const [max, why] = limits.length ? limits.reduce((a, b) => (b[0] < a[0] ? b : a)) : [null, ok ? "정부가 정한 비율 없음" : "집값을 넣어 주세요"];
-    const tile = (label, value, note, tone) => el("div", { class: "tile" + (tone ? " " + tone : "") }, el("span", {}, label), el("strong", {}, value), el("span", {}, note));
-    $("#r-answer").replaceChildren(...[
-      el("div", { class: "tiles" },
-        tile(name, ZONE[where], where === "reg" ? "투기과열지구·조정대상지역" : "규제지역으로 지정되지 않음", where === "reg" ? "hot-zone" : "free-zone"),
-        tile("LTV(집값 대비 대출)", rate === null ? "금융회사 기준" : rate ? `${rate}%` : "대출 금지", l.name),
-        tile("DSR(소득 대비 모든 대출 상환액)", dsr === null ? "적용 안 함" : `${dsr}%`, dsr === null ? "이 대출은 DSR 제외" : `스트레스 금리 ${stress}%p를 더해 계산`),
-        tile("DTI(소득 대비 상환액)", dti === null ? "기준 없음" : `${dti}%`, dti === null ? "이 조건에는 DTI를 적용하지 않음" : l.dti === "table" ? "아파트 담보 기준" : "주택대출 원리금과 다른 대출 이자"),
-        tile("대출 상한", max === null ? "-" : eok(max), rate === 0 ? "추가로 집을 살 때" : why),
-        tile("필요한 내 돈", max === null ? "-" : eok(p - max), "집값에서 대출 상한을 뺀 금액. 세금 제외")),
-      el("p", { class: "hint" }, [l.note, dsr !== null || dti !== null ? known ? "소득 계산은 다른 빚이 없고 30년 동안 똑같이 나눠 갚는 경우의 어림값입니다." : "연 소득을 넣으면 소득에 따른 한도까지 계산합니다." : "",
-        R.buyer === "real" ? "서민·실수요자는 부부 연소득 9천만원 이하, 8억원 이하 주택, 무주택 세대주를 모두 갖춰야 합니다." : ""].filter(Boolean).join(" ")),
-      el("ul", { class: "plain facts" }, [
-        ["분양권 전매제한", where === "reg" ? "3년" : where === "cap" ? "공공택지 3년, 민간택지 6개월~1년" : "공공택지 1년, 민간택지 없음~6개월"],
-        ["청약 1순위 통장", where === "reg" ? "2년, 세대주만" : where === "cap" ? "1년" : "6개월"],
-        ["당첨 뒤 재당첨 제한", where === "reg" ? "10년" : "분양가상한제 10년, 일반 민영주택 없음"],
-      ].map(([a, b]) => el("li", {}, el("span", {}, a), el("b", {}, b)))), source(l.src)]);
+    const cell = (label, value, note) => el("div", {}, el("dt", {}, label), el("dd", {}, value, note && el("small", {}, note)));
+    const bar = max !== null && el("i"); if (bar) bar.style.width = `${Math.min(100, max / p * 100)}%`;
+    $("#r-answer").replaceChildren(el("div", { class: "verdict" },
+      el("div", { class: "v-main" }, el("p", {}, el("b", { class: "ztag " + (where === "reg" ? "hot" : "free") }, ZONE[where]), ` ${name}`),
+        el("div", { class: "v-nums" }, el("div", {}, "최대 대출", el("strong", {}, max === null ? "-" : eok(max))), el("div", {}, "필요한 내 돈", el("strong", {}, max === null ? "-" : eok(p - max)))),
+        bar && el("div", { class: "ratio", role: "img", "aria-label": `집값 가운데 대출 ${Math.round(max / p * 100)}%` }, bar),
+        el("p", {}, rate === 0 ? "추가로 집을 살 때는 대출 금지" : max === null ? why : `${why}. 세금은 뺀 금액`)),
+      el("dl", { class: "v-grid" },
+        cell("LTV", rate === null ? "금융회사 기준" : rate ? `${rate}%` : "금지", "집값 대비 대출"),
+        cell("DSR", dsr === null ? "적용 안 함" : `${dsr}%`, dsr === null ? "소득 대비 모든 대출" : `스트레스 금리 +${stress}%p`),
+        cell("DTI", dti === null ? "기준 없음" : `${dti}%`, "소득 대비 상환액"),
+        cell("전매제한", where === "reg" ? "3년" : where === "cap" ? "6개월~3년" : "없음~1년", where === "reg" ? "" : where === "cap" ? "공공택지 3년" : "공공택지 1년"),
+        cell("1순위 통장", where === "reg" ? "2년" : where === "cap" ? "1년" : "6개월", where === "reg" ? "세대주만" : ""),
+        cell("재당첨 제한", where === "reg" ? "10년" : "없음", where === "reg" ? "" : "분양가상한제는 10년"))),
+      el("p", { class: "memo" }, [l.note, dsr !== null || dti !== null ? known ? "소득 한도는 다른 빚 없이 30년 나눠 갚는 경우의 어림값입니다." : "연 소득을 넣으면 소득에 따른 한도까지 계산합니다." : "",
+        R.buyer === "real" ? "서민·실수요자는 부부 연소득 9천만원 이하, 8억원 이하 주택, 무주택 세대주를 모두 갖춰야 합니다." : ""].filter(Boolean).join(" ")));
   };
-  answer();
+  answer(); renderTab();
+}
+/** 아래쪽 자세한 표는 한 번에 한 묶음만 보여 준다. 대출 표는 위에서 고른 지역·구입자·집값에 맞춘 값이다 */
+function renderTab() {
+  const now = newsNow.slice(0, 10), full = (d) => `${d.slice(0, 4)}년 ${md(d)}`, next = rules.next.filter((n) => n.date >= now), Z = ["reg", "cap", "etc"];
+  const tabs = { buy: "구입 대출", rent: "전세 대출", zone: "규제지역", ltv: "LTV·한도", rule: "청약·전매·세금", next: `예정 ${next.length}` };
+  if (!tabs[R.tab]) R.tab = "buy";
+  $("#r-tabs").replaceChildren(...Object.entries(tabs).map(([k, v]) => el("button", { type: "button", "aria-pressed": String(R.tab === k), onclick: () => { R.tab = k; localStorage.setItem("rules1", JSON.stringify(R)); renderTab(); } }, v)));
+  const cites = (keys) => el("details", { class: "cite" }, el("summary", {}, "근거 원문"), source([...new Set(keys)]));
+  const facts = (list) => el("ul", { class: "plain facts" }, list.map(([a, v, note]) => el("li", {}, el("span", {}, a, note && el("small", {}, note)), el("b", {}, v))));
+  const box = (title, ...kids) => el("section", { class: "rule" }, el("h3", {}, title), kids), pct = (v) => (v === null ? "은행별" : v ? `${v}%` : "금지");
+  const loans = (kind) => {
+    const list = rules.loans.filter((l) => l.kind === kind), got = zoneOf(R.sido, R.city, R.gu), where = got === "part" ? "reg" : got, p = Number(R.price), rent = kind === "rent";
+    const rows = list.map((l) => {
+      const rate = rent ? 1 : ltvOf(l, where, R.buyer), over = !rent && l.price && p > l.price, no = rate === undefined ? "이 구입자는 받을 수 없음" : over ? `${l.price}억원 이하 집만` : rate === 0 ? "대출 금지" : "";
+      const max = rent ? (where === "etc" && l.max_etc) || l.max : maxOf(l, where, R.buyer, p > 0 ? p : 1), dsr = dsrOf(l), dti = rent ? null : dtiOf(l, where, R.buyer);
+      const name = el("th", { scope: "row" }, el("details", {}, el("summary", {}, l.name), el("p", {}, [l.note, l.price && `${l.price}억원 이하 집에 받을 수 있습니다.`].filter(Boolean).join(" "))));
+      return [Boolean(no), el("tr", { class: !rent && l.id === R.loan ? "picked" : "" }, name, no ? el("td", { colspan: 5, class: "no" }, no) : [
+        el("td", {}, el("b", {}, rent ? l.part.replace("보증금의 ", "") : pct(rate))),
+        !rent && [el("td", {}, dsr === null ? "없음" : `${dsr}%`), el("td", { class: "dti" }, dti === null ? "없음" : `${dti}%`)],
+        el("td", {}, max === null || max === undefined ? "없음" : eok(max)), el("td", {}, l.rate || "은행별")])];
+    });
+    const yes = rows.filter((x) => !x[0]).map((x) => x[1]), nope = rows.filter((x) => x[0]).map((x) => x[1]);
+    const who = rules.buyers.find(([k]) => k === R.buyer)[1].replace(/\(.*/, "");
+    return [el("p", { class: "memo" }, `${[R.sido, R.city, R.gu].filter(Boolean).join(" ")}(${ZONE[where]})${rent ? "" : ` · ${who}${p > 0 ? ` · 집값 ${p}억원` : ""}`} 기준. 이름을 누르면 조건이 나옵니다.`),
+      el("table", { class: "loans" }, el("thead", {}, el("tr", {}, (rent ? ["대출", "보증금 대비", "최대 금액", "금리"] : ["대출", "LTV", "DSR", "DTI", "금액 상한", "금리"]).map((x) => el("th", { scope: "col", class: x === "DTI" ? "dti" : "" }, x)))), el("tbody", {}, yes)),
+      nope.length > 0 && el("details", { class: "nope" }, el("summary", {}, `지금 조건으로는 받을 수 없는 대출 ${nope.length}개`), el("table", { class: "loans" }, el("tbody", {}, nope))),
+      cites(list.flatMap((l) => l.src))];
+  };
+  const show = { buy: () => loans("buy"), rent: () => loans("rent"),
+    zone: () => {
+      const by = {}; for (const [s, c, g] of rules.zones) ((by[s] ??= {})[c || ""] ??= []).push(g);
+      return [el("p", { class: "memo" }, "투기과열지구와 조정대상지역이 같습니다. 아래에 없는 곳은 비규제지역입니다."),
+        Object.entries(by).map(([s, cs]) => el("div", { class: "zones" }, el("b", {}, s), Object.entries(cs).map(([c, g]) => el("span", {}, c ? `${c}${g.some(Boolean) ? " " + g.map((x) => x.replace(/구$/, "")).join("·") : ""}` : s === "서울" ? "25개 구 전체" : "전체")))),
+        box("토지거래허가구역", facts(rules.permit.map(([a, d]) => [a, `${full(d)}까지`, d < now && "기간이 끝났습니다. 새 발표를 확인해 주세요."]))), cites(["zone"])];
+    },
+    ltv: () => [el("div", { class: "rule-grid" },
+      box("은행 주택담보대출 LTV", el("table", { class: "ltv" }, el("thead", {}, el("tr", {}, ["구입자", "규제", "수도권", "지방"].map((x) => el("th", { scope: "col" }, x)))),
+        el("tbody", {}, rules.buyers.map(([k, name]) => el("tr", {}, el("th", { scope: "row" }, name), Z.map((z) => el("td", {}, el("b", {}, pct(rules.ltv[k][z]))))))))),
+      box("집값별 대출 금액 상한", facts(rules.caps.map(([p, c], i) => [p === null ? `${rules.caps[i - 1][0]}억원 초과` : i ? `${rules.caps[i - 1][0]}억~${p}억원` : `${p}억원 이하`, `${c}억원`])), el("p", {}, "수도권과 규제지역에서 집을 살 때 적용합니다.")),
+      box("DSR에 더하는 스트레스 금리", facts([["수도권·규제지역", `+${rules.stress.cap}%p`], ["지방", `+${rules.stress.etc}%p`, "2027년 6월까지 낮은 단계"]])),
+      rules.tables.filter((t) => t.id === "dsr").map((t) => box(t.title, facts(t.rows)))), cites(["faq", "cap", "stress", "june"])],
+    rule: () => { const list = rules.tables.filter((t) => t.id !== "dsr");
+      return [el("div", { class: "rule-grid" }, list.map((t) => box(t.title, t.until && t.until < now && el("p", { class: "nudge" }, `${full(t.until)}까지의 기준입니다. 새 기준을 확인해 주세요.`), facts(t.rows)))), cites(list.flatMap((t) => t.src))]; },
+    next: () => {
+      const gap = (d) => Math.round((new Date(d) - new Date(now)) / 864e5), rel = rules.related.map((u) => policies.find((a) => a.url === u) || news.find((a) => a.url === u)).filter(Boolean).sort(byNew);
+      return el("div", { class: "rule-grid" }, box("바뀔 예정", next.length ? el("ul", { class: "plain facts due-list" }, next.map((n) => el("li", {}, el("b", {}, md(n.date), el("small", {}, `${n.date.slice(0, 4)}년 · ${gap(n.date) ? gap(n.date) + "일 뒤" : "오늘"}`)), el("span", {}, n.text, el("small", {}, n.sure ? link(rules.src[n.src][1], rules.src[n.src][0]) : "언론 보도로만 확인. 공포된 법령은 아직 확인하지 못함"))))) : el("p", {}, "확인된 예정 사항이 없습니다.")),
+        box("관련 정부 발표", el("ul", { class: "plain facts due-list" }, rel.slice(0, 6).map((a) => el("li", {}, el("b", {}, md(a.at.slice(0, 10)), el("small", {}, a.press)), el("span", {}, link(a.url, a.title)))))));
+    } };
+  $("#r-tab").replaceChildren(...[show[R.tab]()].flat(Infinity).filter(Boolean));
 }
 /** 확인이 끝났거나 진행 중인 상태를 단추 옆에 알린다 */
 function ruleState(s) {
@@ -843,7 +892,9 @@ function ruleReport() {
       !SHARE && el("p", {}, f.key && el("button", { type: "button", onclick: () => ruleAct("take", f.key, f.new) }, "이 값으로 바꾸기"), " ", el("button", { type: "button", onclick: () => ruleAct("drop", f.key, f.new) }, f.key ? "바꾸지 않기" : "확인함")))))),
     recent.length > 0 && el("div", { class: "fresh" }, el("b", {}, `최근 바뀐 값 ${recent.length}건`), el("ul", { class: "plain" }, recent.map((g) => el("li", {},
       `${md(g.at.slice(0, 10))} ${g.label}: ${show(g.old)} → `, el("b", {}, show(g.new)), " ", link(g.url, g.from), " ", !SHARE && el("button", { type: "button", class: "text", onclick: () => ruleAct("undo", g.key, g.at) }, "되돌리기"))))),
-    rules.report.length > 0 && el("details", { class: "read" }, el("summary", {}, `공식 원문 ${rules.report.length}곳 확인${bad.length ? `, ${bad.length}곳은 읽지 못해 이전 값 유지` : ", 모두 읽음"}`),
+    el("div", { class: "find", id: "r-find" }), el("div", { id: "r-answer", "aria-live": "polite" }),
+    el("div", { class: "seg r-tabs", id: "r-tabs", role: "group", "aria-label": "자세한 기준" }), el("div", { id: "r-tab" }),
+    rules.report.length > 0 && el("details", { class: "read" }, el("summary", {}, `공식 원문 ${rules.report.length}곳 가운데 ${rules.report.length - bad.length}곳 다시 읽음${bad.length ? `. ${bad.length}곳은 전에 확인한 값` : ""}`),
       el("ul", { class: "plain facts" }, rules.report.map((r) => el("li", {}, el("span", {}, link(r.url, r.name)), el("b", {}, r.error || (r.press ? "새 발표 읽음" : r.changed ? `${r.changed}건 바뀜` : `${r.n}개 값 그대로`))))),
       el("p", {}, "보금자리론, 집값별 금액 상한, 스트레스 금리, 규제지역은 값만 따로 싣는 공식 페이지가 없어 새 정부 발표에서 찾습니다. 세금 예정 내용과 대출 설명 글은 저절로 바뀌지 않습니다.")),
   ];
@@ -852,51 +903,13 @@ function ruleReport() {
 function renderDash() {
   $("#p-dash").hidden = !rules;
   if (!rules) return $("#p-dash-body").replaceChildren();
-  const now = newsNow.slice(0, 10), gap = (d) => Math.round((new Date(d) - new Date(now)) / 864e5), open = $(".read")?.open;
+  const open = $(".read")?.open;
   const full = (d) => `${d.slice(0, 4)}년 ${md(d)}`, related = rules.related.map((u) => policies.find((a) => a.url === u) || news.find((a) => a.url === u)).filter(Boolean).sort(byNew);
-  const fresh = related.filter((a) => a.at.slice(0, 10) > rules.checked), late = rules.tables.filter((t) => t.until && t.until < now);
-  const table = (t) => el("section", { class: "rule" }, el("h3", {}, t.title), late.includes(t) && el("p", { class: "nudge" }, `${full(t.until)}까지의 기준입니다. 새 기준을 확인해 주세요.`),
-    el("ul", { class: "plain facts" }, t.rows.map(([a, v, note]) => el("li", {}, el("span", {}, a, note && el("small", {}, note)), el("b", {}, v)))), source(t.src));
-  const others = rules.zones.filter((z) => z[0] !== "서울"), byCity = [...new Set(others.map((z) => `${z[0]} ${z[1]}`))].map((c) => [c, others.filter((z) => `${z[0]} ${z[1]}` === c && z[2]).map((z) => z[2])]);
-  const seoul = rules.zones.filter((z) => z[0] === "서울");
-  const pct = (v) => v === undefined ? "해당 없음" : v === null ? "금융회사 기준" : v ? `${v}%` : "금지", next = rules.next.filter((n) => n.date >= now), Z = ["reg", "cap", "etc"];
-  const same = (list, f) => (new Set(list.map(f)).size === 1 ? f(list[0]) : null);
-  const row = (l) => {
-    const b = l.only || "none", span = (f, none) => { const one = same(Z, (z) => String(f(z))); return one !== null ? (f("reg") === null ? none : pct(f("reg"))) : Z.map((z, i) => el("i", {}, `${["규제지역", "수도권", "지방"][i]} ${f(z) === null ? "없음" : pct(f(z))}`)); };
-    const cap = l.max === "caps" ? "집값별 2~6억원" : l.max === null || l.max === undefined ? "정해진 금액 없음" : `${l.max}억원` + (l.max_first ? `, 생애최초 ${l.max_first}억원` : "") + (l.max_etc ? `, 지방 ${l.max_etc}억원` : "");
-    const rent = l.kind === "rent", first = !rent && !l.only && l.ltv !== "office" && Z.some((z) => ltvOf(l, z, "first") !== ltvOf(l, z, "none"));
-    return el("tr", {}, el("th", { scope: "row" }, l.name, l.note && el("small", {}, l.note)),
-      [["LTV", rent ? l.part : span((z) => ltvOf(l, z, b), "없음")], ["DSR", l.dsr === "rent" ? "1주택자 이자만" : l.dsr ? `${dsrOf(l)}%` : "적용 안 함"],
-        ["DTI", rent ? "-" : span((z) => dtiOf(l, z, b), "적용 안 함")], ["최대 금액", cap], ["금리", l.rate || "금융회사별"]].map(([k, v], i) => el("td", { "data-k": k }, el("span", {}, v, i === 0 && first && el("small", {}, "생애최초 " + (same(Z, (z) => ltvOf(l, z, "first")) ? pct(ltvOf(l, "reg", "first")) : `수도권·규제 ${pct(ltvOf(l, "cap", "first"))}, 지방 ${pct(ltvOf(l, "etc", "first"))}`))))));
-  };
-  const compare = (title, kind) => el("section", { class: "rule wide" }, el("h3", {}, title), el("table", { class: "loans" },
-    el("thead", {}, el("tr", {}, ["대출", kind === "buy" ? "LTV(무주택자)" : "보증금 대비", "DSR", "DTI", "최대 금액", "금리"].map((x) => el("th", { scope: "col" }, x)))), el("tbody", {}, rules.loans.filter((l) => l.kind === kind).map(row))),
-  source([...new Set(rules.loans.filter((l) => l.kind === kind).flatMap((l) => l.src))]));
+  const fresh = related.filter((a) => a.at.slice(0, 10) > rules.checked);
   if (!ruleBusy) $("#p-dash-at").textContent = rules.at ? `${full(rules.checked)} ${rules.at.slice(11, 16)} 확인` : `${full(rules.checked)}에 확인한 기준`;
   $("#p-dash-body").replaceChildren(...[
     fresh.length > 0 && el("div", { class: "nudge" }, `확인한 날 뒤에 관련 정부 발표가 ${fresh.length}건 나왔습니다. ${SHARE ? "아래 기준에 아직 반영되지 않았을 수 있으니 원문을 확인해 주세요" : "수치 업데이트를 눌러 주세요"}: `, link(fresh[0].url, fresh[0].title)),
     ...ruleReport(),
-    el("div", { class: "find", id: "r-find" }), el("div", { id: "r-answer", "aria-live": "polite" }),
-    el("div", { class: "rule-grid" },
-      compare("집 살 때 대출 비교", "buy"), compare("전세 대출 비교", "rent"),
-      el("section", { class: "rule" }, el("h3", {}, "규제지역"),
-        el("p", {}, "투기과열지구와 조정대상지역이 같습니다."),
-        el("ul", { class: "plain facts" }, seoul.length > 0 && el("li", {}, el("span", {}, "서울"), el("b", {}, seoul.some((z) => !z[1]) ? "25개 구 전체" : seoul.map((z) => z[1]).join(", "))), byCity.map(([c, g]) => el("li", {}, el("span", {}, c), el("b", {}, g.length ? g.join(", ") : "전체")))),
-        source(["zone"])),
-      el("section", { class: "rule" }, el("h3", {}, "은행 주택담보대출 LTV"),
-        el("table", { class: "ltv" }, el("thead", {}, el("tr", {}, ["구입자", "규제지역", "수도권 비규제", "지방 비규제"].map((x) => el("th", { scope: "col" }, x)))),
-          el("tbody", {}, rules.buyers.map(([k, name]) => el("tr", {}, el("th", { scope: "row" }, name), Z.map((z) => el("td", {}, el("b", {}, pct(rules.ltv[k][z])))))))),
-        el("h3", {}, "집값별 대출 금액 상한"),
-        el("ul", { class: "plain facts" }, rules.caps.map(([p, c], i) => el("li", {}, el("span", {}, p === null ? `${rules.caps[i - 1][0]}억원 초과` : i ? `${rules.caps[i - 1][0]}억원 초과 ${p}억원 이하` : `${p}억원 이하`), el("b", {}, `${c}억원`)))),
-        el("h3", {}, "DSR에 더하는 스트레스 금리"),
-        el("ul", { class: "plain facts" }, [["수도권·규제지역", rules.stress.cap], ["지방(2027년 6월까지 낮은 단계)", rules.stress.etc]].map(([a, v]) => el("li", {}, el("span", {}, a), el("b", {}, `${v}%p`)))),
-        el("p", {}, "금액 상한은 수도권과 규제지역에서 집을 살 때 적용합니다."), source(["faq", "cap", "stress"])),
-      rules.tables.map(table),
-      el("section", { class: "rule" }, el("h3", {}, "토지거래허가구역"),
-        el("ul", { class: "plain facts wide" }, rules.permit.map(([a, d]) => el("li", {}, el("span", {}, a, d < now && el("small", {}, "기간이 끝났습니다. 새 발표를 확인해 주세요.")), el("b", {}, `${full(d)}까지`)))), source(["zone"]))),
-    el("div", { class: "dash-cols" },
-      el("section", {}, el("h3", {}, "바뀔 예정"), next.length ? el("ul", { class: "plain facts due-list" }, next.map((n) => el("li", {}, el("b", {}, md(n.date), el("small", {}, `${n.date.slice(0, 4)}년 · ${gap(n.date) ? gap(n.date) + "일 뒤" : "오늘"}`)), el("span", {}, n.text, el("small", {}, n.sure ? link(rules.src[n.src][1], rules.src[n.src][0]) : "언론 보도로만 확인. 공포된 법령은 아직 확인하지 못함"))))) : el("p", {}, "확인된 예정 사항이 없습니다.")),
-      el("section", {}, el("h3", {}, "관련 정부 발표"), el("ul", { class: "plain facts due-list" }, related.slice(0, 6).map((a) => el("li", {}, el("b", {}, md(a.at.slice(0, 10)), el("small", {}, a.press)), el("span", {}, link(a.url, a.title))))))),
   ].filter(Boolean));
   if (open && $(".read")) $(".read").open = true;
   renderFind();
@@ -963,8 +976,8 @@ function stateText() {
   if (view === "market") { $("#state").textContent = ""; return; }
   const isNews = view !== "board", helper = /^(ODsay|네이버 지도|단지 위치)/; // 이동시간 계산은 공고 수집 실패가 아니다
   const mine = status.sources.filter((x) => /^(뉴스|정부 발표)/.test(x.name) === isNews && !helper.test(x.name));
-  const ok = mine.map((x) => x.ok_at).filter(Boolean).sort().pop(), bad = mine.filter((x) => x.error);
-  $("#state").textContent = !isNews && status.busy ? status.step || "수집 중" : ok ? `마지막 수집 ${ok.slice(5, 16).replace("T", " ")}` + (bad.length ? ` · ${bad.length}곳 실패` : "") : "";
+  const ok = mine.map((x) => x.ok_at).filter(Boolean).sort().pop() || SHARE && status.at, bad = mine.filter((x) => x.error);
+  $("#state").textContent = !isNews && status.busy ? status.step || "수집 중" : ok ? `마지막 수집 ${ok.slice(5, 16).replace("T", " ")}` + (SHARE ? " · 한 시간마다 자동" : "") + (bad.length ? ` · ${bad.length}곳 실패` : "") : "";
 }
 async function poll() {
   try {
@@ -1052,7 +1065,16 @@ $("#config-form").onsubmit = async (e) => {
   if (go) go.disabled = false;
 };
 
-$("#refresh").onclick = async () => { $("#refresh").disabled = true; $("#state").textContent = "수집 중"; await api("/api/refresh", {}).catch(() => {}); wasBusy = true; clearTimeout(timer); timer = setTimeout(poll, 1500); };
+$("#refresh").onclick = async () => {
+  $("#refresh").disabled = true;
+  if (SHARE) { // 수집은 GitHub 서버가 알아서 하므로 새로 모은 자료가 있는지만 본다
+    const was = dataAt; $("#state").textContent = "새 자료 확인 중";
+    await api("/api/refresh", {}).catch(() => {}); clearTimeout(timer); await poll();
+    if (view === "market") loadMarket();
+    if (status) $("#state").textContent = `${dataAt === was ? "이미 가장 최근 자료입니다" : "새 자료를 불러왔습니다"} · ${status.at.slice(5, 16).replace("T", " ")} 수집`;
+    $("#refresh").disabled = false; return;
+  }
+  $("#state").textContent = "수집 중"; await api("/api/refresh", {}).catch(() => {}); wasBusy = true; clearTimeout(timer); timer = setTimeout(poll, 1500); };
 for (const id of ["#f-sort", "#f-star"]) $(id).onchange = render;
 $("#f-text").oninput = render;
 const narrow = matchMedia("(max-width: 900px)"), fold = () => { $("#panel").open = $("#news-panel").open = $("#policy-panel").open = !narrow.matches; };
