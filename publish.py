@@ -86,15 +86,34 @@ def seed(store):
     mark.write_text(tag)
 
 
+def lacks_old(m, k):
+    """10년 치 가운데 아직 한 번도 받지 않은 지난달들. 최근 1년은 m.turn() 이 따로 맞춘다."""
+    year = market.months(13)[-1]
+    return [t for t in m.lack(k, market.months(120)) if t[1] <= year]
+
+
+def ten_years(m, end):
+    """남는 시간과 하루 한도 안에서 지역마다 10년 치를 채운다. 한 번 받은 지난달은 다시 받지 않는다."""
+    order = ("서울", "경기", "인천", "대전", "전북")
+    for k in sorted(market.CODES, key=lambda k: (order.index(k.split("|")[0]) if k.split("|")[0] in order else 9, k)):
+        if time.monotonic() >= end or m.used() >= market.LIMIT - market.SPARE:
+            return
+        if k not in m.skip and lacks_old(m, k):
+            m.now = k
+            m.fill(k, market.months(120))
+
+
 def collect(store, m, minutes):
     """정한 시간 안에서 모은다. 한 갈래가 늦어도 모은 데까지 싣는다."""
-    end, w = time.monotonic() + minutes * 60, app.Worker(store)
+    start = time.monotonic()
+    end, w = start + minutes * 60, app.Worker(store)
 
     def prices():
         bad = 0
         while bad < 5 and app.load_config()["keys"]["myhome"] and time.monotonic() < end:
             try:
-                if not m.turn():
+                if not m.turn():                          # 새 거래부터 맞춘 뒤, 남는 시간에 지난 10년 치를 채운다. 공고가 늦지 않게 8분까지만
+                    ten_years(m, min(end, start + 8 * 60))
                     break
                 bad = 0
             except (market.Apply, market.Quota) as e:
@@ -140,21 +159,22 @@ def export(store, m, out):
     put("codes", {"list": [{"k": k, "now": new, "old": old} for k, (new, old) in market.CODES.items()],
                   "split": {"names": market.SPLIT, "yeongjong": regions.YEONGJONG.pattern, "geomdan": regions.GEOMDAN.pattern}})
     have, over = {k: (at, json.loads(b)) for k, at, b in store.q("select k,at,body from market")}, {}
+    ten = 0
     for i, k in enumerate(market.CODES):
         if k not in have:
             continue
         at, body = have[k]
         span = market.months(12)
-        if len(m.lack(k, market.months(120))) < 4:            # 이번 달 다시 받을 몫만 남았으면 10년 치가 있는 지역
-            span = market.months(120)
+        if not lacks_old(m, k):                               # 지난 10년 치를 모두 받은 지역
+            span, ten = market.months(120), ten + 1
         rows = list(m.deals(k, span))
         over[k] = {"p84": body["p84"], "n": body["n"], "top": (market.first(body)[1] or {}).get("name")}
         put(f"m/{i}", {"at": at, "months": len(span), "from": span[-1], **body, "area": market.first(body)[0], "apts": {t["key"]: market.trades_of(t, rows) for v in body["tops"].values() for t in v["list"]}})
-    put("market", {"regions": over})
+    put("market", {"regions": over, "ten": ten})
     src = [dict(zip(("name", "ok_at", "tried_at", "count", "error"), r)) for r in store.q("select name,ok_at,tried_at,count,error from sources order by name") if not MINE.search(r[0])]
     put("status", {"at": now, "news": now, "sources": src, "rules": {"busy": False, "step": "", "error": "", "at": rulesup.load(app.RULES).get("at")}})
     leak(out)
-    print(f"공고 {len(items)}건, 시세 {len(over)}곳, {sum(f.stat().st_size for f in out.rglob('*') if f.is_file()) / 1e6:.1f}MB")
+    print(f"공고 {len(items)}건, 시세 {len(over)}곳(10년 치 {ten}곳), {sum(f.stat().st_size for f in out.rglob('*') if f.is_file()) / 1e6:.1f}MB")
 
 
 def leak(out):
