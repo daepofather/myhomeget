@@ -1,7 +1,7 @@
 name: 자료 모으기
 on:
   schedule:
-    - cron: "23 */3 * * *"
+    - cron: "17 * * * *"      # 한 시간마다. GitHub 사정으로 늦거나 건너뛸 수 있다
   workflow_dispatch:
   push:
     branches: [main]
