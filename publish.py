@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import sqlite3
 import threading
 import time
@@ -86,6 +87,16 @@ def seed(store):
     mark.write_text(tag)
 
 
+def reach(host):
+    for _ in range(2):
+        try:
+            socket.create_connection((host, 443), timeout=10).close()
+            return True
+        except OSError:
+            time.sleep(2)
+    return False
+
+
 def lacks_old(m, k):
     """10년 치 가운데 아직 한 번도 받지 않은 지난달들. 최근 1년은 m.turn() 이 따로 맞춘다."""
     year = market.months(13)[-1]
@@ -110,6 +121,9 @@ def collect(store, m, minutes):
 
     def prices():
         bad = 0
+        if not reach("apis.data.go.kr"):              # 회차마다 서버가 달라 연결되지 않는 때가 있다. 기다리지 않고 다음 회차에 받는다
+            print("시세 쉼: 공공데이터포털에 연결되지 않음", flush=True)
+            return
         while bad < 5 and app.load_config()["keys"]["myhome"] and time.monotonic() < end:
             try:
                 if not m.turn():                          # 새 거래부터 맞춘 뒤, 남는 시간에 지난 10년 치를 채운다. 공고가 늦지 않게 8분까지만
@@ -120,7 +134,7 @@ def collect(store, m, minutes):
                 print("시세 멈춤:", type(e).__name__, flush=True)
                 break
             except Exception as e:                        # 한 지역이 안 되면 이번에는 건너뛰고 다음 지역을 받는다
-                print("시세 건너뜀:", type(e).__name__, flush=True)
+                print("시세 건너뜀:", type(e).__name__, str(e)[:60] if isinstance(e, ValueError) else "", flush=True)
                 m.skip.add(m.now)
                 bad += 1
     # 공고와 발표는 매번(한 시간), 법령 같은 수치 원문은 세 시간에 한 번만 다시 읽는다. run_rules 가 발표도 모은다
