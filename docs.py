@@ -133,7 +133,7 @@ def isolated(*args):
         return None
 
 
-DATES = 1       # 날짜 읽는 법을 고치면 올린다
+DATES = 3       # 날짜 읽는 법을 고치면 올린다
 
 
 def dates(files, where, posted, end=None):

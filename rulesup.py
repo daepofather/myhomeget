@@ -101,9 +101,8 @@ def read_bank(t):
          **pick(t, r"총부채상환비율\d+%이내(\d+)%이내\d+%이내(\d+)%이내", ["dti:reg", "dti:cap"]),
          **pick(t, r"서민ㆍ실수요자의주택구입목적주택담보대출을취급하는경우총부채상환비율(\d+)%", ["dti:first"]),
          **pick(t, r"총부채원리금상환비율이(\d+)%를초과하지", ["dsr:bank"]),
-         **pick(t, r"비주택담보대출\(비주택부동산관련수익증권담보대출을포함한다\)을취급하는경우담보인정비율을(\d+)%", ["ltv:office:cap"]),
-         **pick(t, r"토지거래허가구역에서비주택담보대출을취급하는경우담보인정비율을(\d+)%", ["ltv:office:reg"])}
-    v["ltv:office:etc"] = v["ltv:office:cap"]
+         **pick(t, r"비주택담보대출\(비주택부동산관련수익증권담보대출을포함한다\)을취급하는경우담보인정비율을(\d+)%", ["ltv:office:cap"])}
+    v["ltv:office:etc"] = v["ltv:office:reg"] = v["ltv:office:cap"]      # 낮은 비율은 비주택까지 묶은 허가구역에만 걸린다
     return {k: float(x) for k, x in v.items()}
 
 def summary(t):

@@ -301,6 +301,77 @@ def _rank(p, n):
     return _res("ok", f"1순위 ({loc})", why, loc=loc, score=sc, max_area=max_area)
 
 
+def _names(n):
+    """공고의 특별공급 유형별 세대수. LH 처럼 이름만 있고 수를 모르면 None."""
+    out = {}
+    for u in n.get("units") or []:
+        for k, v in (u.get("special_by") or {}).items():
+            out[k] = out.get(k, 0) + v
+    for r in n.get("schedule") or []:
+        for k in r.get("names") or []:
+            k = "노부모" if k.startswith("노부모") else "신생아" if k.startswith("신생아") else k
+            if k in ("다자녀", "신혼부부", "생애최초", "노부모", "신생아", "청년"):
+                out.setdefault(k, None)
+    return out
+
+
+def special(p, n, r):
+    """특별공급 가운데 내 정보로 보아 확인해 볼 만한 유형 [{kind, count, fit, why}]. fit: True 해당, False 해당 안 됨, None 내 정보만으로는 모름."""
+    if n["kind"] not in ("민간분양", "공공분양", "무순위") or r["level"] == "no" or not p.get("sido"):
+        return []
+    on, public, out = _d(n.get("posted")) or date.today(), n["kind"] == "공공분양", []
+    birth, wed = _d(p.get("birth")), _d(p.get("married_on"))
+    age, home, kids = years(birth, on) if birth else None, p.get("homeless"), p.get("kids") or 0
+    for k, c in _names(n).items():
+        fit, why = False, None
+        if k == "신혼부부":
+            if p.get("married") and (not wed or years(wed, on) < 7):
+                fit, why = True, "혼인 7년 이내" if wed else "혼인신고일이 7년 이내인지 확인"
+            elif p.get("engaged") and not p.get("married"):
+                fit, why = public, "결혼 예정(예비신혼부부)" if public else "민영주택은 혼인신고를 해야 합니다"
+            else:
+                why = "혼인 7년 이내인 부부 대상"
+        elif k == "생애최초":
+            fit = p.get("first")
+            why = "세대원 모두 집을 가진 적이 없음. 소득세 5년 납부도 확인" if fit else "세대원 모두 집을 가진 적이 없어야 합니다"
+        elif k == "신생아":
+            fit, why = p.get("baby"), "2세 미만 자녀(임신 포함)" if p.get("baby") else "2세 미만 자녀(임신 포함)가 있어야 합니다"
+        elif k == "다자녀":
+            fit, why = None if p.get("kids") is None else kids >= 2, f"미성년 자녀 {kids}명" if kids >= 2 else "미성년 자녀 2명 이상 대상"
+        elif k == "청년":
+            fit = False if p.get("married") else None if age is None else 19 <= age <= 39
+            why = "만 19~39세 미혼" + ("" if fit else " 대상")
+        elif k == "노부모":
+            fit = None
+            why = "만 65세 이상 부모를 3년 이상 모신 무주택 세대주 대상"
+        else:
+            fit = None
+            why = "기관의 추천이나 별도 자격이 필요합니다"
+        if home is False:
+            fit, why = False, "세대원 모두 무주택이어야 합니다"
+        elif fit and home is None:
+            fit, why = None, "세대원 모두 무주택이어야 합니다"
+        out.append({"kind": k, "count": c, "fit": fit, "why": why})
+    return sorted(out, key=lambda x: 0 if x["fit"] else 1 if x["fit"] is None else 2)
+
+
+def when(p, n, r):
+    """접수 일정표에서 이 사람이 신청하는 날 {who, start, end}. 고를 수 없으면 None(화면은 전체 기간을 쓴다)."""
+    table = {x["who"]: x for x in n.get("schedule") or []}
+    row = table.get(r["rank"][:3]) if re.match("[12]순위", r["rank"]) else None
+    row = row or (table.get("일반공급") if r["level"] in ("ok", "warn") else None)
+    if not row:
+        return None
+    days = row["days"]
+    if r.get("loc") == "해당지역" or len(days) == 1:
+        pick = days[0]
+    elif r.get("loc") == "기타지역":
+        pick = next((x for x in days if p.get("sido") == "경기" and x[0] == "기타경기"), days[-1])
+    else:
+        pick = ["", min(x[1] for x in days), max(x[2] for x in days)]
+    return {"who": row["who"], "start": pick[1], "end": pick[2]}
+
+
 def _youth(p, age):
     if age is None:
         return ["생년월일을 입력하면 청년 유형(만 19~39세) 해당 여부를 알려드립니다"]

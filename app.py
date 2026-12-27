@@ -12,6 +12,7 @@ import urllib.parse
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
+from difflib import SequenceMatcher
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -134,7 +135,7 @@ def save_config(cfg):
 
 PERSON = {"name": str, "sido": str, "city": str, "birth": "date", "married_on": "date", "homeless_since": "date",
           "account_open": "date", "spouse_account_open": "date", "payments": int, "deposit": int, "dependents": int,
-          "houses": int, "family": int, "own_income": int, "income": int, "asset": int, "car": int, "cash": int, "debt": int, "work": "place", "mode": ("car", "transit"), "homeless": bool, "householder": bool, "married": bool, "engaged": bool, "won_5y": bool}
+          "houses": int, "family": int, "kids": int, "first": bool, "baby": bool, "own_income": int, "income": int, "asset": int, "car": int, "cash": int, "debt": int, "work": "place", "mode": ("car", "transit"), "homeless": bool, "householder": bool, "married": bool, "engaged": bool, "won_5y": bool}
 
 
 def valid_people(raw):
@@ -264,14 +265,18 @@ class Worker:
 
     def _details(self):
         bad = self._failed()
-        todo = sorted(((i, n) for i, n, d in self._todo("detail_at is null") if i not in bad or not bad[i] and status(n, d)[0] != "마감"), key=lambda t: t[1]["sido"] not in NEAR)
+        new = {i for i, in self.store.q("select id from notices where detail_at is null")}
+        todo = sorted(((i, n) for i, n, d in self._todo("1") if i in new and (i not in bad or not bad[i] and status(n, d)[0] != "마감")
+                       or i not in new and d.get("v") != collector.DETAIL and not bad.get(i) and status(n, d)[0] != "마감"), key=lambda t: t[1]["sido"] not in NEAR)
+        known = {i for i, in self.store.q("select id from notices where id like 'lh:%'")}
         done = [0]
 
         def one(t):
             i, n = t
             try:
-                d = collector.detail(n)
-                self.store.x("update notices set detail=?, detail_at=? where id=?", json.dumps(d, ensure_ascii=False),
+                d = collector.detail(n, bool(n.get("twin")) and n["twin"] not in known)
+                # 읽는 법만 바뀌어 다시 읽은 공고는 detail_at 을 그대로 두어 첨부를 또 받지 않는다
+                self.store.x("update notices set detail=?, detail_at=coalesce(detail_at,?) where id=?", json.dumps(d, ensure_ascii=False),
                              datetime.now().isoformat(timespec="seconds"), i)
             except Exception as e:  # 다음 수집 때 다시 시도한다
                 self._failed(i)
@@ -331,7 +336,7 @@ class Worker:
         todo = []
         for i, n, d in self._todo("detail_at is not null"):
             lack = not (n.get("result") or d.get("result")) or not (n.get("end") or d.get("end"))
-            if lack and i in papers and any(f.get("saved") for f in papers[i][1]) and status(n, d)[0] != "마감" \
+            if (lack or n["source"] == "sh") and i in papers and any(f.get("saved") for f in papers[i][1]) and status(n, d)[0] != "마감" \
                     and (i not in have or have[i][0] < papers[i][0] or have[i][1] != docs.DATES):
                 todo.append((i, n, d))
 
@@ -654,9 +659,9 @@ class Worker:
 # ---------- 화면용 가공 ----------
 
 def status(n, d):
-    today = date.today().isoformat()
-    start, end = n.get("start") or d.get("start"), n.get("end") or d.get("end")
-    st = n.get("state") or ""
+    today, own = date.today().isoformat(), d.get("own") or {}          # own: 마이홈 자료보다 앞서는 LH 페이지의 값
+    start, end = own.get("start") or n.get("start") or d.get("start"), own.get("end") or n.get("end") or d.get("end")
+    st = own.get("state") or n.get("state") or ""
     if re.search("마감|종료|취소", st) or (end and end < today):
         return "마감", start, end
     if start and start > today:
@@ -677,8 +682,32 @@ def norm(t):
     return re.sub(r"[^0-9A-Za-z가-힣ⅠⅡⅢ]", "", t)
 
 
+def rows_of(schedule):
+    """예전 형식의 접수 일정([구분, 해당지역, 기타지역])도 지금 형식으로 맞춘다."""
+    out = []
+    for r in schedule or []:
+        if isinstance(r, dict):
+            out.append(r)
+        else:
+            out.append({"who": r[0], "days": [[k, x, x] for k, x in zip(("해당지역", "기타지역"), r[1:]) if x]})
+    return out
+
+
+def _road(a):
+    """'전북특별자치도 정읍시 수성2로 13-12(수성동)' → '정읍시 수성2로13-12'. 두 기관의 주소를 견줄 때 쓴다."""
+    m = re.search(r"([가-힣]+[시군구])\s+(?:[가-힣]+[구읍면동]\s+)*([가-힣A-Za-z0-9·]+(?:로|길))\s*(\d+(?:-\d+)?)", a or "")
+    return " ".join((m[1], m[2] + m[3])) if m else None
+
+
 def fill(n, d, other, extra):
     """같은 공고의 마이홈 자료로 비어 있는 칸만 채운다."""
+    sums = [u for u in extra.get("units") or [] if u.get("deposit") or u.get("rent")]
+    if sums and n["units"] and not any(u.get("price") or u.get("deposit") or u.get("rent") for u in n["units"]):
+        for u in n["units"]:                        # LH 페이지에 '공고문 확인'이라고만 적힌 금액. 단지마다 하나뿐이라 대표 금액으로 표시한다
+            near = sums if len(sums) == 1 else [x for x in sums if _road(x.get("address")) and _road(x["address"]) == _road(u.get("address"))]
+            if len(near) == 1:
+                u.update(deposit=near[0].get("deposit"), rent=near[0].get("rent"), about_price=True)
+        d["about_price"] = any(u.get("about_price") for u in n["units"])
     for k in ("start", "end", "result"):
         if not (n.get(k) or d.get(k)):
             d[k] = other.get(k)
@@ -725,13 +754,22 @@ def load(store):
                                           for k, f in enumerate(paper[0]) if f.get("saved")], paper[1].get("note")
             units = docs.apply(n["units"], paper[1])
             if units:
+                got = sum(u.get("count") or 0 for u in n["units"])      # 표에는 호수가 없고 기관 페이지에만 있으면 합계라도 남긴다
+                if got and not d.get("total") and not any(u.get("count") for u in units):
+                    d["total"] = f"이번에 {got:,}세대 모집"
                 n["units"], d["units_from"] = units, paper[1].get("from")
-        found = days.get(i) or {}
+        n.update({k: v for k, v in (d.get("own") or {}).items() if v})
+        d["schedule"], found = rows_of(d.get("schedule")), days.get(i) or {}
+        if found.get("steps") and not d["schedule"]:
+            d["schedule"] = [{"who": k, "days": [["", a, b]]} for k, a, b in found["steps"]]
         if found.get("end") and not (n.get("end") or d.get("end")):
             d["start"], d["end"], d["read_days"] = n.get("start") or found["start"], found["end"], True
         if found.get("result") and not (n.get("result") or d.get("result")):
             d["result"], d["read_days"] = found["result"], True
-        d["paper"] = found.get("paper")
+        d["paper"], d["submit"] = d.get("paper") or found.get("paper"), d.get("submit") or found.get("submit")
+        d["total"] = d.get("total") or found.get("total")
+        if d["paper"] and d["paper"] == (n.get("result") or d.get("result")) and n["source"] == "soco":
+            n["result"] = d["result"] = None        # 청년안심주택의 이 날짜는 서류를 낼 사람을 알리는 날이다
         n["region"] = REGION.get(n["sido"], n["sido"])
         n["places"] = places(n, d, n["region"])
         only = {p.split()[0] for p in n["places"]}
@@ -745,12 +783,30 @@ def open_notices(store):
     return [(r[0], r[1]) for r in load(store) if status(r[0], r[1])[0] != "마감"]
 
 
+def steps(n):
+    """캘린더에 넣을 일정 [(기호, 이름, 날짜)]. 구분마다 접수일이 다르면 구분마다 하나씩 넣는다."""
+    out, table = [], n.get("schedule") or []
+    if len(table) > 1:
+        for k, r in enumerate(table):
+            for j, (area, a, b) in enumerate(r["days"]):
+                if j and [a, b] == r["days"][j - 1][1:]:
+                    continue
+                area = "·".join(x[0] for x in r["days"] if x[1:] == [a, b] and x[0]) if len({tuple(x[1:]) for x in r["days"]}) > 1 else ""
+                name = r["who"] + (f" {area}" if area else "")
+                out.append((f"s{k}{j}", name + (" 접수 시작" if a != b else " 접수"), a))
+                if a != b:
+                    out.append((f"e{k}{j}", name + " 접수 마감", b))
+    else:
+        out = [("start", "접수 시작", n.get("start"))] if n.get("start") != n.get("end") else []
+        out.append(("end", "접수 마감", n.get("end")))
+    submit = n.get("submit") or [None, None]
+    return [x for x in [*out, ("paper", "서류 대상 발표", n.get("paper")), ("submit", "서류 제출 마감", submit[1]), ("result", "당첨 발표", n.get("result"))] if x[2]]
+
+
 def ics(n):
     """공고 하나의 남은 일정을 캘린더 파일(iCalendar)로 만든다. 남은 일정이 없으면 None. 전날과 당일 오전 9시에 알린다."""
-    today, days = date.today().isoformat(), []
-    for k, name in (("start", "접수 시작"), ("end", "접수 마감"), ("paper", "서류 발표"), ("result", "당첨 발표")):
-        if n.get(k) and n[k] >= today and not (k == "start" and n[k] == n.get("end")):
-            days.append((k, name, date.fromisoformat(n[k])))
+    today = date.today().isoformat()
+    days = [(k, name, date.fromisoformat(x)) for k, name, x in steps(n) if x >= today]
     if not days:
         return None
     esc = lambda s: re.sub(r"\r?\n", r"\\n", re.sub(r"([\\;,])", r"\\\1", s))
@@ -818,6 +874,18 @@ def build(store, people):
             groups[k] += groups.pop(old)
             keys = {i: k if v == old else v for i, v in keys.items()}
 
+    lh = [r[0] for r in recs if r[0]["source"] == "lh"]
+    for n in lh:                        # LH 가 '정정공고중'으로 표시한 앞 공고는 제목이 조금 달라도 새 공고와 묶는다
+        if n.get("state") != "정정공고중":
+            continue
+        same = [(SequenceMatcher(None, norm(n["title"]), norm(m["title"])).ratio(), m["id"]) for m in lh
+                if m.get("state") != "정정공고중" and "정정" in m["title"] and m["sido"] == n["sido"] and (m["posted"] or "") >= (n["posted"] or "")]
+        best = max(same, default=(0, None))
+        old, k = keys[n["id"]], keys.get(best[1])
+        if best[0] >= .8 and k != old:
+            groups[k] += groups.pop(old)
+            keys = {i: k if v == old else v for i, v in keys.items()}
+
     out, fresh = [], (datetime.now() - timedelta(days=3)).isoformat()
     for g in groups.values():
         g.sort(key=lambda r: (r[0]["source"] == "ah1", r[0]["source"] != "myhome", r[0].get("posted") or "", r[0]["id"]), reverse=True)
@@ -826,6 +894,10 @@ def build(store, people):
             if r[0]["source"] == "myhome":
                 fill(n, d, r[0], r[1])
                 n["places"] = n["places"] or r[0]["places"]
+        # LH 공공분양은 청약홈에 순위별 날짜만 나와 특별공급이 빠진다. 접수를 받는 LH 의 일정을 앞세운다
+        table = next((r[1]["schedule"] for r in g if r[0]["source"] == "lh" and r[1].get("schedule")), None) or d.get("schedule") or []
+        n["schedule"], submit = table, next((r[1]["submit"] for r in g if r[1].get("submit")), None)
+        d["paper"] = d.get("paper") or next((r[1]["paper"] for r in g if r[1].get("paper")), None)
         st, start, end = status(n, d)
         ch = judge.chance(n, hist) if st != "마감" else None
         if st != "마감" and not ch and n["kind"] == "공공임대":
@@ -840,14 +912,14 @@ def build(store, people):
         n["limits"] = next((r[0]["limits"] for r in g if r[0].get("limits")), {})
         for p in people if st != "마감" else []:
             r = judge.rank(p, n, next((x for x in people if x is not p), None))
-            ppl.append({"name": p["name"], **r, "outlook": judge.outlook(r, ch)})
+            ppl.append({"name": p["name"], **r, "outlook": judge.outlook(r, ch), "when": judge.when(p, n, r), "special": judge.special(p, n, r)})
         own = next((h["comp"] for h in hist if h["id"] == n["id"]), None)
         out.append({
             "id": n["id"], "ids": [r[0]["id"] for r in g], "title": n["title"], "agency": n["agency"], "kind": n["kind"], "sub": n.get("sub"),
             "sido": REGION.get(n["sido"], n["sido"]) or "전국", "city": n["city"], "places": n["places"], "areas": d.get("areas") or [],
             "address": d.get("address"), "complexes": d.get("complexes") or [], "posted": n.get("posted"),
             "start": start, "end": end, "result": n.get("result") or d.get("result"), "status": st,
-            "schedule": d.get("schedule") or [], "units": n["units"], "price_label": d.get("price_label"),
+            "schedule": table, "submit": submit, "apart": bool(d.get("apart")), "about_price": bool(d.get("about_price")), "units": n["units"], "price_label": d.get("price_label"),
             "units_from": d.get("units_from"), "read_note": d.get("read_note"),
             "files": [f for r in g for f in r[1].get("files") or []],
             "terms": d.get("terms"), "ranks": d.get("ranks") or [], "flags": n["flags"], "move_in": d.get("move_in"),
@@ -976,6 +1048,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(200, news_view(self.store))
         if path == "/api/map":
             return self.reply(200, (ROOT / "web" / "map.json").read_bytes())
+        if path == "/api/homes":
+            return self.reply(200, self.market.names())
         if path == "/api/market":
             q = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
             try:

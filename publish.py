@@ -200,7 +200,8 @@ def export(store, m, out):
     put("codes", {"list": [{"k": k, "now": new, "old": old} for k, (new, old) in market.CODES.items()],
                   "split": {"names": market.SPLIT, "yeongjong": regions.YEONGJONG.pattern, "geomdan": regions.GEOMDAN.pattern}})
     have, over = {k: (at, json.loads(b)) for k, at, b in store.q("select k,at,body from market")}, {}
-    ten = 0
+    ten, names = 0, {}
+    (data / "h").mkdir()
     for i, k in enumerate(market.CODES):
         if k not in have:
             continue
@@ -211,6 +212,11 @@ def export(store, m, out):
         rows = list(m.deals(k, span))
         over[k] = market.brief(k, body)
         put(f"m/{i}", {"at": at, "months": len(span), "from": span[-1], **body, "area": market.first(body)[0], "apts": {t["key"]: market.trades_of(t, rows) for v in body["tops"].values() for t in v["list"]}})
+        names[k] = [h[0] for h in body["homes"]]
+        year = market.months(12)[-1]
+        when = {id(d): f"{ym[:4]}-{ym[4:]}-{d[7]:02d}" for ym, d in rows if ym >= year}
+        put(f"h/{i}", {key: [[when[id(d)], d[6], d[5], d[8]] for d in v] for key, v in market.by_home([d for ym, d in rows if ym >= year]).items()})
+    put("homes", names)
     put("market", {"regions": over, "ten": ten})
     src = [dict(zip(("name", "ok_at", "tried_at", "count", "error"), r)) for r in store.q("select name,ok_at,tried_at,count,error from sources order by name") if not MINE.search(r[0])]
     put("status", {"at": now, "news": now, "sources": src, "rules": {"busy": False, "step": "", "error": "", "at": rulesup.load(app.RULES).get("at")}})

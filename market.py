@@ -127,14 +127,35 @@ def ranking(deals, lo, hi):
     return need, sorted(top, key=lambda t: (-t["price"], -t["n"]))[:5]
 
 
+def by_home(deals):
+    """단지마다 묶은 거래. 번호가 있으면 번호로, 없으면 동·지번·이름으로 묶는다"""
+    out = {}
+    for d in deals:
+        if not d[9]:
+            out.setdefault(d[0] or (d[2], d[3], d[1]), []).append(d)
+    same = {}                                       # 번호가 둘인 한 단지는 합친다
+    for v in out.values():
+        same.setdefault("|".join([v[0][2], v[0][3], v[0][1]]), []).extend(v)
+    return same
+
+
+def homes(deals):
+    """모든 단지 한 줄씩 [열쇠(동|지번|이름), 준공 연도, 거래 수, {면적: [중위가, 거래 수]}]. 예산에 맞는 단지와 이름 찾기에 쓴다"""
+    out = []
+    for key, v in by_home(deals).items():
+        same = {k: [d[6] for d in v if lo <= d[5] < hi] for k, (lo, hi) in SIZES.items()}
+        out.append([key, v[0][4] or None, len(v), {k: [round(statistics.median(x)), len(x)] for k, x in same.items() if x}])
+    return sorted(out, key=lambda h: -h[2])
+
+
 def summary(deals):
     """최근 1년 거래로 지역 값과 면적별 대장아파트를 정한다. 직거래는 시세와 다를 수 있어 뺀다."""
     unit = [d[6] / d[5] for d in deals if not d[9]]
     if not unit:
-        return {"n": 0, "p84": None, "mid": {}, "tops": {}}
+        return {"n": 0, "p84": None, "mid": {}, "tops": {}, "homes": []}
     tops = {k: dict(zip(("need", "list"), ranking(deals, *v))) for k, v in SIZES.items()}
     same = {k: [d[6] for d in deals if not d[9] and lo <= d[5] < hi] for k, (lo, hi) in SIZES.items()}
-    return {"n": len(unit), "p84": round(statistics.median(unit) * 84), "mid": {k: [round(statistics.median(v)), len(v)] for k, v in same.items() if v}, "tops": {k: v for k, v in tops.items() if v["list"]}}
+    return {"n": len(unit), "p84": round(statistics.median(unit) * 84), "mid": {k: [round(statistics.median(v)), len(v)] for k, v in same.items() if v}, "tops": {k: v for k, v in tops.items() if v["list"]}, "homes": homes(deals)}
 
 
 def first(body):
@@ -145,6 +166,12 @@ def first(body):
 def brief(k, body):
     """지도와 예산 비교에 쓰는 지역 한 줄. mid = {전용면적: [최근 1년 중위가, 거래 수]}, c = 지역 가운데의 [위도, 경도]"""
     return {"p84": body["p84"], "n": body["n"], "top": (first(body)[1] or {}).get("name"), "mid": body.get("mid", {}), "c": CENTER.get(k)}
+
+
+def home(h, area):
+    """homes() 의 한 줄을 대장아파트 목록과 같은 모양으로"""
+    dong, _, name = h[0].split("|", 2)
+    return {"key": h[0], "name": name, "dong": dong, "built": h[1], "n": h[2], "price": (h[3].get(area) or [None])[0]}
 
 
 def trades_of(pick, rows):
@@ -256,13 +283,17 @@ class Market:
     def renew(self):
         """예전 방식으로 고른 대장아파트를 저장된 거래로 다시 고른다."""
         for k, b in self.store.q("select k,body from market"):
-            if not {"tops", "mid"} <= json.loads(b).keys() and k in CODES:
+            if not {"tops", "mid", "homes"} <= json.loads(b).keys() and k in CODES:
                 self.store.x("update market set body=? where k=?", json.dumps(summary([d for _, d in self.deals(k, months(12))]), ensure_ascii=False), k)
 
     def overview(self):
         got = {k: json.loads(b) for k, b in self.store.q("select k,body from market")}
         return {"regions": {k: brief(k, v) for k, v in got.items() if k in CODES and "tops" in v},
                 "total": len(CODES), "note": self.state(), "now": self.now, "used": self.used()}
+
+    def names(self):
+        """이름 찾기용. {지역: [단지 열쇠]}"""
+        return {k: [h[0] for h in json.loads(b).get("homes", [])] for k, b in self.store.q("select k,body from market") if k in CODES}
 
     def state(self):
         return "nokey" if not self.key() else self.note
@@ -281,7 +312,7 @@ class Market:
             self.bell.set()
         area = area if area in body["tops"] else first(body)[0]
         top = body["tops"][area]["list"] if area else []
-        pick = next((t for t in top if t["key"] == apt), top[0] if top else None)
+        pick = next((t for t in top if t["key"] == apt), None) or next((home(h, area) for h in body.get("homes", []) if h[0] == apt), top[0] if top else None)
         out = {"k": k, "at": row[0][0] if row else None, "left": left, "months": len(span), "from": span[-1], **body, "area": area, "note": self.state(), "apt": None}
         if pick:
             out["apt"] = trades_of(pick, list(self.deals(k, span)))

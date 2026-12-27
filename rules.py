@@ -14,6 +14,8 @@ SRC = {
     "june": ("금융위원회 2025.6.27 가계부채 관리 강화 방안", "https://www.fsc.go.kr/no010101/84824"),
     "bank": ("은행업감독규정 별표 6", "https://www.law.go.kr/행정규칙/은행업감독규정"),
     "octfaq": ("금융위원회 2025.10.15 대출수요 관리 방안 문답", "https://www.fsc.go.kr/no010101/85432"),
+    "office": ("금융위원회 비주택담보대출 LTV 설명", "https://www.fsc.go.kr/po020201/85466"),
+    "hf": ("한국주택금융공사 보금자리론", "https://www.hf.go.kr/ko/sub01/sub01_01_01.do"),
     "fund": ("주택도시기금 상품 안내", "https://nhuf.molit.go.kr"),
     "resale": ("주택법 시행령 별표 3", "https://www.law.go.kr/법령/주택법시행령"),
     "live": ("주택법 시행령 제60조의2", "https://www.law.go.kr/법령/주택법시행령/제60조의2"),
@@ -45,25 +47,27 @@ BUYER_NAME = {"none": "무주택", "first": "생애최초", "real": "서민·실
 # 감독규정에 적힌 비율. 금융당국이 10%p 안에서 낮춰 운영할 수 있어 실제 적용 비율(LTV)과 다를 수 있다
 RULE = {"cap": 70, "reg": 50, "real": 20, "first": 80}
 RULED = {"rule:cap": ("none", "cap"), "rule:reg": ("none", "reg"), "rule:real": ("real", "reg"), "rule:first": ("first", "etc")}
-OFFICE = {"reg": 40, "cap": 70, "etc": 70}
+OFFICE = {"reg": 70, "cap": 70, "etc": 70}      # 40%는 비주택까지 묶은 토지거래허가구역만(금융위 2025.10 설명). 지금 허가구역은 아파트 대상이다
+REAL = {"price": 8, "income": 9000}                # 서민·실수요자: 집값(억) 이하, 부부 연소득(만원) 이하
 
 # 대출 종류. ltv 가 "table" 이면 위의 구입자별 LTV, "office" 면 OFFICE, 수면 모든 지역의 비율(first 는 지방 생애최초)
 # dti·dsr 가 None 이면 적용하지 않는다. max 는 최대 금액(억), price 는 살 수 있는 집값(억)
+# income 은 부부 연소득 한도(만원), income_first 는 생애최초, income_max 는 가장 넓은 한도이고 who 는 그 한도를 쓰는 가구. income_one 은 신혼이 한도를 넘어도 되는 신청인 소득
 LOANS = [
     {"id": "bank", "kind": "buy", "name": "은행 주택담보대출·잔금대출", "ltv": "table", "dti": "table", "dsr": "bank", "max": "caps", "src": ["bank", "faq"],
      "note": "DSR은 총대출이 1억원을 넘을 때 적용합니다."},
     {"id": "second", "kind": "buy", "name": "제2금융권 주택담보대출", "ltv": "table", "dti": "table", "dsr": "second", "max": "caps", "src": ["faq"], "note": "보험사, 상호금융, 저축은행 등입니다."},
-    {"id": "hf", "kind": "buy", "name": "보금자리론(아파트)", "ltv": 70, "ltv_reg": 60, "dti": 60, "dti_reg": 50, "dsr": None, "max": 3.6, "max_first": 4.2, "src": ["faq"],
-     "note": "생애최초와 실수요자는 규제지역에서도 LTV 70%, DTI 60%입니다. 소득과 집값 조건은 한국주택금융공사에서 확인해 주세요."},
-    {"id": "didim", "kind": "buy", "name": "디딤돌대출", "ltv": 70, "ltv_first": 80, "dti": 60, "dsr": None, "max": 2.0, "max_first": 2.4, "price": 5.0, "rate": "2.85~4.15%", "src": ["fund"],
+    {"id": "hf", "kind": "buy", "name": "보금자리론(아파트)", "ltv": 70, "ltv_reg": 60, "dti": 60, "dti_reg": 50, "dsr": None, "max": 3.6, "max_first": 4.2, "price": 6.0, "income": 7000, "income_max": 10000, "who": "신혼이거나 자녀가 있는 가구", "src": ["faq", "hf"],
+     "note": "생애최초와 실수요자는 규제지역에서도 LTV 70%, DTI 60%입니다. 부부 연소득은 7천만원 이하이고, 신혼·자녀 가구는 최대 1억원까지 늘어납니다."},
+    {"id": "didim", "kind": "buy", "name": "디딤돌대출", "ltv": 70, "ltv_first": 80, "dti": 60, "dsr": None, "max": 2.0, "max_first": 2.4, "price": 5.0, "income": 6000, "income_first": 7000, "income_max": 7000, "who": "생애최초이거나 자녀가 2명 이상인 가구", "rate": "2.85~4.15%", "src": ["fund"],
      "note": "부부 연소득 6천만원 이하(생애최초·2자녀 7천만원)입니다. 만 30세 이상 미혼 단독세대주는 한도와 집 조건이 더 좁습니다."},
-    {"id": "didim2", "kind": "buy", "name": "디딤돌대출(신혼·2자녀 이상)", "ltv": 70, "ltv_first": 80, "dti": 60, "dsr": None, "max": 3.2, "price": 6.0, "rate": "2.85~4.15%", "src": ["fund"], "note": "신혼가구는 부부 연소득 8천5백만원 이하입니다."},
-    {"id": "wed", "kind": "buy", "name": "신혼부부 전용 구입자금", "ltv": 80, "ltv_near": 70, "dti": 60, "dsr": None, "max": 3.2, "price": 6.0, "rate": "2.55~3.85%", "only": "first", "src": ["fund"], "note": "생애최초로 집을 사는 신혼부부만 됩니다."},
-    {"id": "baby", "kind": "buy", "name": "신생아 특례 디딤돌", "ltv": 70, "ltv_first": 80, "dti": 60, "dsr": None, "max": 4.0, "price": 9.0, "rate": "1.8~4.5%", "src": ["fund"], "note": "2년 안에 출산한 가구, 부부 연소득 1억3천만원(맞벌이 2억원) 이하입니다."},
+    {"id": "didim2", "kind": "buy", "name": "디딤돌대출(신혼·2자녀 이상)", "ltv": 70, "ltv_first": 80, "dti": 60, "dsr": None, "max": 3.2, "price": 6.0, "income": 8500, "income_one": 6000, "rate": "2.85~4.15%", "src": ["fund"], "note": "신혼가구는 부부 연소득 8천5백만원 이하이고, 넘어도 신청하는 사람 소득이 6천만원 이하면 됩니다. 신혼이 아닌 2자녀 이상 가구는 7천만원 이하입니다."},
+    {"id": "wed", "kind": "buy", "name": "신혼부부 전용 구입자금", "ltv": 80, "ltv_near": 70, "dti": 60, "dsr": None, "max": 3.2, "price": 6.0, "income": 8500, "income_one": 6000, "rate": "2.55~3.85%", "only": "first", "src": ["fund"], "note": "생애최초로 집을 사는 신혼부부만 됩니다."},
+    {"id": "baby", "kind": "buy", "name": "신생아 특례 디딤돌", "ltv": 70, "ltv_first": 80, "dti": 60, "dsr": None, "max": 4.0, "price": 9.0, "income": 13000, "income_max": 20000, "who": "맞벌이 가구", "rate": "1.8~4.5%", "src": ["fund"], "note": "2년 안에 출산한 가구, 부부 연소득 1억3천만원(맞벌이 2억원) 이하입니다."},
     {"id": "dream", "kind": "buy", "name": "청년 주택드림 디딤돌(미혼)", "ltv": 70, "ltv_first": 80, "dti": 60, "dsr": None, "max": 3.0, "price": 6.0, "rate": "2.4~4.15%", "src": ["fund"], "note": "청년 주택드림 청약통장으로 당첨된 경우입니다. 신혼은 4억원까지입니다."},
     {"id": "mid", "kind": "buy", "name": "분양 중도금대출", "ltv": "table", "dti": None, "dsr": None, "max": None, "src": ["bank", "octfaq"], "note": "DSR과 금액 상한을 적용하지 않지만, 잔금대출로 바꿀 때는 적용합니다."},
     {"id": "move", "kind": "buy", "name": "재건축·재개발 이주비대출", "ltv": "table", "dti": None, "dsr": None, "max": 6.0, "src": ["bank", "octfaq"], "note": "금액 상한은 수도권·규제지역 기준입니다."},
-    {"id": "office", "kind": "buy", "name": "오피스텔 담보대출", "ltv": "office", "dti": None, "dsr": "bank", "max": None, "src": ["bank", "octfaq"], "note": "토지거래허가구역은 LTV가 낮습니다. 지금 규제지역은 모두 토지거래허가구역입니다."},
+    {"id": "office", "kind": "buy", "name": "오피스텔 담보대출", "ltv": "office", "dti": None, "dsr": "bank", "max": None, "src": ["bank", "office"], "note": "아파트만 묶은 지금의 토지거래허가구역에서는 낮아지지 않습니다. 상가·오피스텔까지 묶은 허가구역에서만 LTV가 40%입니다."},
     {"id": "rent", "kind": "rent", "name": "버팀목 전세", "dsr": None, "max": 1.2, "max_etc": 0.8, "part": "보증금의 70%", "rate": "2.5~3.5%", "src": ["fund"], "note": "부부 연소득 5천만원 이하입니다."},
     {"id": "rent_youth", "kind": "rent", "name": "청년 버팀목 전세", "dsr": None, "max": 1.5, "part": "보증금의 80%", "rate": "2.2~3.3%", "src": ["fund"], "note": "만 19~34세, 부부 연소득 5천만원 이하, 보증금 3억원 이하입니다."},
     {"id": "rent_wed", "kind": "rent", "name": "신혼부부 전세", "dsr": None, "max": 2.5, "max_etc": 1.6, "part": "보증금의 80%", "rate": "1.9~3.3%", "src": ["fund"], "note": "부부 연소득 7천5백만원 이하입니다."},
@@ -198,7 +202,7 @@ def view(state=None):
             zones = [z for z in zones if z != p] + ([p] if x == "규제지역" else [])
     return {"checked": (s.get("at") or CHECKED)[:10], "at": s.get("at"), "zones": zones, "permit": PERMIT, "buyers": BUYERS,
             "ltv": {b: {z: v(f"ltv:{b}:{z}") for z in LTV[b]} for b in LTV} | {"office": {z: v(f"ltv:office:{z}") for z in OFFICE}},
-            "caps": [[p, v(f"cap:{i}")] for i, (p, _) in enumerate(CAPS)], "stress": {z: v(f"stress:{z}") for z in STRESS},
+            "caps": [[p, v(f"cap:{i}")] for i, (p, _) in enumerate(CAPS)], "stress": {z: v(f"stress:{z}") for z in STRESS}, "real": REAL,
             "dsr": {k: v(f"dsr:{k}") for k in DSR}, "dti": {k: v(f"dti:{k}") for k in DTI},
             "loans": [{**x, **{f: v(f"loan:{x['id']}:{f}") for f in FIELD if f in x and not isinstance(x[f], str) and x[f] is not None or f == "rate" and f in x}} for x in LOANS],
             "tables": [{**t, "rows": [[r[0], v(f"row:{t['id']}:{r[0]}"), r[2]] for r in t["rows"]]} for t in TABLES],

@@ -708,6 +708,25 @@ def dates(text, posted=None, end=None):
     out["paper"] = after(r"서류\s?(?:심사|제출)\s?대상자\s?발표일?", "계약|제출|공고|당첨")
     if out["paper"] and out["result"] and out["paper"] > out["result"]:
         out["paper"] = None
+    for m in re.finditer(r"심사서류\s?제출\s?(?:기간)?\s?:?\s?" + DAY + r"\s*~\s*(?:" + _Y + ")?" + _MD, t):
+        a = _iso(*m.groups()[:4])
+        y4, y2, mo, d = m.groups()[4:]
+        b = _iso(y4, y2, mo, d) if y4 or y2 else a and _iso(a[:4], None, mo, d)
+        if a and b and (out["paper"] or base) <= a <= b <= later(a, 45):
+            out["submit"] = [a, b]
+            break
+    m = re.search(r"공급대상\s?주택\s?:?\s?총\s?([\d,]+)\s?(호|세대)", t)
+    if m:
+        out["total"] = f"총 {m[1]}{m[2]}"
+    steps = {}                                      # '1순위 접수기간 ’27.01.14.(목) ~01.15.(금) 2순위 접수기간 …'
+    for m in re.finditer(r"([1-4])(?:\s?[・·,~∼]\s?([1-4]))?\s?순위\s?접수\s?기간\s?" + DAY + r"(?:\s*~\s*(?:" + _Y + ")?" + _MD + ")?", t):
+        a = _iso(*m.groups()[2:6])
+        y4, y2, mo, d = m.groups()[6:]
+        b = a if not mo else _iso(y4, y2, mo, d) if y4 or y2 else a and _iso(a[:4], None, mo, d)
+        if a and b and posted <= a <= b <= later(a, 45):
+            steps.setdefault(m[1] + ("·" + m[2] if m[2] else "") + "순위", [a, b])
+    if len(steps) > 1:
+        out["steps"] = [[k, *v] for k, v in steps.items()]
     return {k: v for k, v in out.items() if v}
 
 

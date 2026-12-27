@@ -254,8 +254,31 @@ def sh_sale():
     return _sh("S48T1581C561/www/brd/m_244", 1, True)
 
 
+_SD = r"(?:[‘'’`]\s?(\d)\s?(\d)\s?\.\s?|(?<!\d)(\d\d)\.\s?(?=\d{1,2}\.\s?\d{1,2}\s?\.))?(\d{1,2})\.\s?(\d{1,2})\s?\."
+
+
+def soco_days(s, first=None):
+    """'‘26. 12. 30. (수) 09:00 ~ 01. 02. (토)' → (시작, 끝). '~ ‘26. 12. 31.' 처럼 끝만 적힌 줄은 (None, 끝)"""
+    out, y = [], int(first[:4]) if first else None
+    for a, b, c0, m, d in re.findall(_SD, s):
+        yy = a + b or c0
+        if yy:
+            y = 2000 + int(yy)
+        elif not y:
+            continue
+        elif out and out[-1][5:] > "%02d-%02d" % (int(m), int(d)):
+            y += 1                                  # 해를 적지 않고 12월에서 1월로 넘어가는 기간
+        try:
+            out.append(date(y, int(m), int(d)).isoformat())
+        except ValueError:
+            continue
+    if not out:
+        return None, None
+    return (None if re.match(r"\s*~", s) else out[0]), out[1] if len(out) > 1 else out[0]
+
+
 def soco_body(content):
-    """본문의 '■주택위치', '■공급호수', '■청약신청' 줄을 읽는다."""
+    """본문의 '■주택위치', '■공급호수', '■청약신청', '■서류심사 대상자 발표', '■서류사본제출' 줄을 읽는다."""
     p = re.sub(r"\s+", " ", piped(content or "").replace("|", " "))
     d = {"units": [], "areas": []}
     m = re.search(r"주택위치\s*:\s*([^■]+)", p)
@@ -271,6 +294,14 @@ def soco_body(content):
         if e:
             y2 = 2000 + int(e[1]) if e[1] else y + (int(e[2]) < int(m[2]))
             d["end"] = "%d-%02d-%02d" % (y2, int(e[2]), int(e[3]))
+    m = re.search(r"서류\s?심사\s?대상자\s?발표\s*:\s*([^■]+)", p)
+    if m:                                           # 당첨 발표가 아니라 서류를 낼 사람을 알리는 날이다
+        d["paper"] = soco_days(m[1])[0]
+    m = re.search(r"서류\s?(?:사본)?\s?[제세]출\s?(?:\([^)]*\))?\s*:\s*([^■]+)", p)
+    if m:
+        a, b = soco_days(m[1], d.get("paper") or d.get("start"))
+        if b and b >= (d.get("paper") or d.get("end") or b):
+            d["submit"] = [a or d.get("paper") or b, b]
     return d
 
 
@@ -531,6 +562,7 @@ def _detail_ah3(h):
 def _detail_apply(n, h):
     p = piped(h)
     d = {"units": {"ah1": _detail_ah1, "ah2": _detail_ah2, "ah3": _detail_ah3}[n["source"]](h), "areas": []}
+    heads = []
     for _, c in rows(h):
         if len(c) < 2:
             continue
@@ -538,8 +570,11 @@ def _detail_apply(n, h):
             d["address"] = c[1]
         elif c[0] == "공급규모":
             d["total"] = c[1]
-        elif c[0] in ("특별공급", "1순위", "2순위") and day(c[1]):
-            d.setdefault("schedule", []).append([c[0], day(c[1]), day(c[2]) if len(c) > 2 else None])
+        elif "구분" in c[:2] and "접수장소" in c:
+            heads = c[c.index("구분") + 1:c.index("접수장소")]
+        elif c[0] in ("특별공급", "일반공급", "1순위", "2순위") and day(c[1]):
+            cells = [(k, *span(x)) for k, x in zip(heads or ["접수기간"], c[1:]) if day(x)]
+            d.setdefault("schedule", []).append({"who": c[0], "days": [["" if k == "접수기간" else k, a, b] for k, a, b in cells]})
     m = re.search(r"특이사항\s*:\s*([^|]*)", p)
     d["flags"] = m[1].strip() if m else ""
     m = re.search(r"입주예정월\s*:\s*([\d.\-]+)", p)
@@ -547,6 +582,25 @@ def _detail_apply(n, h):
     if n["kind"] == "민간임대":
         d["price_label"] = "임대보증금"
     return d
+
+
+def lh_schedule(h, p):
+    """LH 공급일정: 공공분양은 '구분|신청일시|신청방법' 표, 여러 단지 임대는 안내 글의 '신청접수일 : 단지('26.12.29 화, …)'"""
+    out = []
+    for _, c in rows(h):
+        if len(c) == 3 and re.fullmatch(r"20\d\d\.\d\d\.\d\d \d\d:\d\d ~ 20\d\d\.\d\d\.\d\d \d\d:\d\d", c[1]):
+            who = "일반공급" if re.match(r"일반|신생아 ?우선|[12]순위", c[0]) else "특별공급" if re.search("특별|기관추천|협의양도|철거|유공자|장애인", c[0]) else c[0]
+            days = [["", *span(c[1])]]
+            old = next((x for x in out if x["who"] == who and x["days"] == days), None)
+            if not old:
+                out.append(old := {"who": who, "days": days, "names": []})
+            old["names"].append(re.sub(r"\s?특별(?=$|\()|\(85㎡이하\)", "", c[0]))
+    if not out:
+        m = re.search(r"신청\s?접수일\s*:\s*([^|]{5,400}?)(?=\s-\s|\||$)", p)
+        got = re.findall(r"([가-힣][가-힣A-Za-z0-9]{2,20})\(\s*[‘'’]?(\d\d)\.\s?(\d{1,2})\.\s?(\d{1,2})\.?\s*[월화수목금토일(]", m[1]) if m else []
+        if len(got) > 1:
+            out = [{"who": k, "days": [["", *["20%s-%02d-%02d" % (y, int(a), int(b))] * 2]]} for k, y, a, b in got]
+    return out
 
 
 def _won(s):
@@ -559,7 +613,7 @@ def _detail_lhgh(n, h):
     # '접수처 정보' 뒤의 주소는 접수 사무실과 본사 주소라 단지 위치로 읽으면 안 된다
     c0 = re.split(r"접수처\s?정보", clean(h))[0]
     d = {"units": [], "areas": [], "complexes": [], "ranks": []}
-    addr = None
+    addr, head = None, []
     for m in re.finditer(r"(?s)<tr\b.*?</tr>|소재지(?:\s|:|<[^>]+>)*([^<|]{6,120})", c0):
         blk = m[0]
         if not blk.startswith("<tr"):
@@ -570,6 +624,9 @@ def _detail_lhgh(n, h):
                     d["complexes"].append(a)
             continue
         c = [text("<td" + x) for x in re.split(r"<t[dh]\b", blk)[1:]]
+        if "주택형" in c and any(x.startswith("전용면적") for x in c):
+            head = [re.sub(r"\s+|\(.*", "", x) for x in c]
+        at = lambda name, k: c[head.index(name)] if name in head and head.index(name) < len(c) else c[k]      # 열이 공고마다 달라 제목으로 찾는다
         if "소재지" in c and c.index("소재지") + 1 < len(c):
             a = c[c.index("소재지") + 1]
             if sido(a):
@@ -584,7 +641,9 @@ def _detail_lhgh(n, h):
                 # LH 분양가는 공고에 따라 원 단위와 천원 단위가 섞여 있다
                 u.update(count=int(num(c[3]) or 0), price=round(v / 10000 if v >= 1e7 else v / 10) or None)
             else:
-                u.update(count=int(num(c[2]) or 0), deposit=_won(c[3]), rent=_won(c[4]))
+                u.update(count=int(num(at("금회공급세대수", 2)) or 0), deposit=_won(at("임대보증금", 3)), rent=_won(at("월임대료", 4)))
+                if "금회공급세대수" in head and "세대수" in head and num(at("세대수", 2)) != u["count"]:
+                    u["homes"] = int(num(at("세대수", 2)) or 0)            # 단지의 전체 세대수
             d["units"].append(u)
         elif len(c) == 2 and re.fullmatch(r"[1-4]순위", c[0]) and len(d["ranks"]) < 8:
             d["ranks"].append([c[0], c[1][:300]])
@@ -610,6 +669,24 @@ def _detail_lhgh(n, h):
         s = seg
     a, b = span(s)
     d["start"], d["end"] = a, b
+    if n["source"] == "lh":
+        d["schedule"] = lh_schedule(h, p)
+        if d["schedule"]:
+            all_days = [x for r in d["schedule"] for _, x, y in r["days"]] + [y for r in d["schedule"] for _, x, y in r["days"]]
+            d["start"], d["end"] = min(all_days), max(all_days)
+        elif len(d["complexes"]) > 1 and "단지별 공급일정은 공고문을 참조" in p:
+            d["apart"] = True                       # 단지마다 접수일이 다를 수 있다
+        m = re.search(r"\|서류제출\s?대상자\s?발표일\s?[:|]+(20\d\d\.\d\d\.\d\d)", p)
+        d["paper"] = day(m[1]) if m else None
+        m = re.search(r"\|(?:당첨자\s?)?서류\s?(?:접수|제출)\s?기간\s?[:|]+([\d. ~:]+)\|", p)
+        d["submit"] = list(span(m[1])) if m and day(m[1]) else None
+        if d["submit"] and (date.fromisoformat(d["submit"][1]) - date.fromisoformat(d["submit"][0])).days > 45:
+            d["submit"] = None                      # LH 가 끝나는 달을 잘못 적어 둔 공고가 있다
+        m = re.search(r"\|공고상태\|([^|]+)\|", p)
+        d["state"] = m[1] if m else None
+        m = re.search(r"\|모집인원\|합계\|([\d,]+)\|", p)
+        if m and not d["units"] and num(m[1]):
+            d["total"] = f"{m[1]}명 모집(예비 포함)"
     m = re.search(r"당첨자\s?발표일자?\s*\|?:?\|?\s*(20\d\d\.\d\d\.\d\d)", p)
     d["result"] = day(m[1]) if m else None
     m = re.search(r"입주예정[월일]\s*[:|]+\s*(\d{4}[년.\s]+\d{1,2}월?)", p)
@@ -634,10 +711,21 @@ def _detail_board(n, h):
     return d
 
 
-def detail(n):
+DETAIL = 2      # 상세 읽는 법을 고치면 올린다. 마감 전 공고의 상세를 한 번 다시 읽는다.
+
+
+def detail(n, alone=False):
+    """alone: 마이홈 자료가 가리키는 LH 공고가 LH 목록에 없을 때. 접수 기간과 마감 여부는 LH 페이지를 따른다."""
+    return {**_detail(n, alone), "v": DETAIL}
+
+
+def _detail(n, alone):
     if n.get("inline"):
         d = dict(n["inline"])
         d["areas"] = sorted(set(d["areas"]))
+        if alone:
+            x = _detail_lhgh({**n, "source": "lh"}, fetch(n["url"]))
+            d["own"] = {k: x[k] for k in ("state", "start", "end", "result") if x.get(k)}
         return d
     h = fetch(n["url"])
     if n["source"].startswith("ah"):
