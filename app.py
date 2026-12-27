@@ -958,10 +958,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(403, {"error": "forbidden"})
         path = self.path.split("?")[0]
         files = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
-                 "/style.css": ("style.css", "text/css"), "/market.js": ("market.js", "text/javascript")}
+                 "/style.css": ("style.css", "text/css"), "/market.js": ("market.js", "text/javascript"), "/icon.png": ("icon.png", "image/png")}
         if path in files:
             name, ct = files[path]
-            return self.reply(200, (ROOT / "web" / name).read_bytes(), ct + "; charset=utf-8")
+            return self.reply(200, (ROOT / "web" / name).read_bytes(), ct + ("; charset=utf-8" if ct.startswith("text") else ""))
         if path == "/api/auth":
             return self.reply(200, {"ready": self.gate.ready(), "open": self.gate.valid(self.token())})
         if not self.gate.valid(self.token()):

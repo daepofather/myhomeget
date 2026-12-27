@@ -220,7 +220,7 @@ def export(store, m, out):
 
 def leak(out):
     """인증키가 화면 파일에 조금이라도 섞였으면 올리지 않는다."""
-    text = "".join(f.read_text(encoding="utf-8") for f in out.rglob("*") if f.is_file())
+    text = "".join(f.read_text(encoding="utf-8", errors="replace") for f in out.rglob("*") if f.is_file())      # 그림 파일도 함께 본다
     if any(v in text for v in app.variants(app.load_config()["keys"]["myhome"])):
         shutil.rmtree(out)
         raise SystemExit("인증키가 섞여 사이트를 만들지 않았습니다")
