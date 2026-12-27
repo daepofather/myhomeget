@@ -128,6 +128,10 @@ def export(store, m, out):
         n.update(star=False, mine=None, people=[], files=[f for f in n["files"] if f.get("url")] if n["status"] != "마감" else [])
         n["sites"]["list"] = [{k: s[k] for k in ("name", "lat", "lon", "how")} for s in n["sites"]["list"]]
     put("notices", {"at": now, "notices": items})
+    (data / "ics").mkdir()
+    for n in items:                                       # 캘린더에 넣을 일정 파일
+        if body := app.ics(n):
+            (data / "ics" / f"{app.file_id(n['id'])}.ics").write_bytes(body)
     put("news", app.news_view(store))
     put("regions", {"tree": regions.TREE, "gu": regions.GU})
     put("codes", {"list": [{"k": k, "now": new, "old": old} for k, (new, old) in market.CODES.items()],

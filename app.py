@@ -11,7 +11,7 @@ import traceback
 import urllib.parse
 import webbrowser
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -745,6 +745,41 @@ def open_notices(store):
     return [(r[0], r[1]) for r in load(store) if status(r[0], r[1])[0] != "마감"]
 
 
+def ics(n):
+    """공고 하나의 남은 일정을 캘린더 파일(iCalendar)로 만든다. 남은 일정이 없으면 None. 전날과 당일 오전 9시에 알린다."""
+    today, days = date.today().isoformat(), []
+    for k, name in (("start", "접수 시작"), ("end", "접수 마감"), ("paper", "서류 발표"), ("result", "당첨 발표")):
+        if n.get(k) and n[k] >= today and not (k == "start" and n[k] == n.get("end")):
+            days.append((k, name, date.fromisoformat(n[k])))
+    if not days:
+        return None
+    esc = lambda s: re.sub(r"\r?\n", r"\\n", re.sub(r"([\\;,])", r"\\\1", s))
+    url = n["url"] if re.fullmatch(r"https?://[\x21-\x7e]+", n.get("url") or "") else ""
+    out = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//home notice board//KO", "CALSCALE:GREGORIAN", "METHOD:PUBLISH"]
+    for k, name, d in days:
+        title = esc(f"[{name}] {n['title']}")
+        out += ["BEGIN:VEVENT", f"UID:{file_id(n['id'])}-{k}@home-notice", f"DTSTAMP:{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}",
+                f"DTSTART;VALUE=DATE:{d:%Y%m%d}", f"DTEND;VALUE=DATE:{d + timedelta(days=1):%Y%m%d}", "SUMMARY:" + title,
+                "DESCRIPTION:" + esc(f"{n['agency']}\n신청 시간과 바뀐 일정은 원문 공고에서 확인하세요.\n{url}"), *(["URL:" + url] if url else []), "TRANSP:TRANSPARENT"]
+        for when in ("-PT15H", "PT9H"):
+            out += ["BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:" + when, "DESCRIPTION:" + title, "END:VALARM"]
+        out.append("END:VEVENT")
+    lines = []
+    for x in [*out, "END:VCALENDAR"]:           # 한 줄은 75바이트까지. 글자 가운데를 자르지 않는다
+        part = ""
+        for c in x:
+            if len((part + c).encode()) > 74:
+                lines.append(part)
+                part = " "
+            part += c
+        lines.append(part)
+    return ("\r\n".join(lines) + "\r\n").encode()
+
+
+def file_id(i):
+    return re.sub(r"[^A-Za-z0-9._-]", "-", i)
+
+
 def trip_key(p, to, mode):
     return "%.5f,%.5f>%.5f,%.5f:%s" % (p["lat"], p["lon"], to["lat"], to["lon"], mode)
 
@@ -820,7 +855,7 @@ def build(store, people):
             "also": [{"agency": r[0]["agency"], "title": r[0]["title"], "url": r[0].get("url")} for r in g[1:]
                      if r[0].get("url") != n.get("url")],
             "sites": spot, "people": ppl, "chance": ch, "comp": own, "mine": note, "paper": d.get("paper"), "read_days": bool(d.get("read_days")),
-            "star": any(r[5] for r in g), "new": not base and seen > fresh, "detail_ready": have,
+            "star": any(r[5] for r in g), "new": not base and seen > fresh, "first": None if base else seen, "detail_ready": have,
             "source": n["source"], "home": n["sido"], "limits": n["limits"],      # 순위를 브라우저에서 계산하는 공유용 사이트가 쓴다
         })
     return out
@@ -959,6 +994,10 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/config":
             cfg = load_config()
             return self.reply(200, {"people": cfg["people"], "keys": {k: bool(v) for k, v in cfg["keys"].items()}})
+        if path == "/api/ics":
+            want = (urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).get("id") or [""])[0]
+            body = next((ics(n) for n in build(self.store, []) if n["id"] == want), None)
+            return self.reply(200, body, "text/calendar; charset=utf-8") if body else self.reply(404, {"error": "남은 일정이 없습니다"})
         if path == "/api/file":
             return self.send_file(urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query))
         self.reply(404, {"error": "not found"})
