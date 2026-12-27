@@ -878,7 +878,7 @@ function ruleState(s) {
   ruleBusy = s.busy; $("#p-update").disabled = s.busy; $("#p-update").textContent = s.busy ? "확인 중" : "수치 업데이트";
   if (s.busy) $("#p-dash-at").textContent = s.step || "확인 중";
   else if (s.error && done) $("#p-dash-at").textContent = s.error;
-  if (!s.busy && s.at && s.at !== ruleAt) { const first = ruleAt === null; ruleAt = s.at; if (!first || rules?.at !== s.at) loadNews(); }
+  if (!s.busy && s.at && s.at !== ruleAt) { const first = ruleAt === null; ruleAt = s.at; if (!first || rules?.at !== s.at) loadNews().catch(() => {}); }
 }
 async function ruleAct(act, key, x) { await api("/api/rules", { act, key, x: String(x) }).catch((e) => alert(e.message)); await loadNews(); }
 $("#p-update").onclick = async () => { ruleState({ busy: true, step: "공식 원문 확인 시작" }); await api("/api/rules", {}).catch(() => {}); clearTimeout(timer); timer = setTimeout(poll, 1000); };
@@ -979,8 +979,24 @@ function stateText() {
   const ok = mine.map((x) => x.ok_at).filter(Boolean).sort().pop() || SHARE && status.at, bad = mine.filter((x) => x.error);
   $("#state").textContent = !isNews && status.busy ? status.step || "수집 중" : ok ? `마지막 수집 ${ok.slice(5, 16).replace("T", " ")}` + (SHARE ? " · 한 시간마다 자동" : "") + (bad.length ? ` · ${bad.length}곳 실패` : "") : "";
 }
-async function poll() {
+let ready = false, fails = 0, polling = null, polledAt = 0;
+/** 지역 목록과 내 정보. 처음 열 때 받지 못했으면 다음 확인 때 다시 받는다 */
+async function boot() {
+  if (ready) return;
+  const j = await api("/api/regions"); TREE = j.tree; GU = j.gu; cleanRegion(F.region); cleanRegion(N.region);
+  await loadConfig(); ready = true;
+}
+/** 새 파일과 옛 파일이 섞여 화면이 깨졌으면 파일을 새로 받아 한 번만 다시 연다 */
+async function heal() {
+  try { if (Date.now() - Number(sessionStorage.getItem("heal") || 0) < 6e5) return; sessionStorage.setItem("heal", Date.now()); } catch { return; }
+  await Promise.all(["./", ...[...document.querySelectorAll("script[src], link[rel=stylesheet]")].map((x) => x.src || x.href)].map((u) => fetch(u, { cache: "reload" }).catch(() => {})));
+  location.reload();
+}
+function poll() { return polling ||= check().finally(() => { polling = null; }); }
+async function check() {
+  polledAt = Date.now();
   try {
+    if (SHARE && !ready) { await boot(); await load(); if (view === "market") loadMarket(); }
     const s = await api("/api/status");
     status = s; stateText();
     $("#refresh").disabled = s.busy;
@@ -994,9 +1010,22 @@ async function poll() {
     wasBusy = s.busy || tripOn || due && Boolean(writing);
     ruleState(s.rules);
     if (s.news && s.news !== newsAt) { await loadNews(); newsAt = s.news; }
-  } catch { $("#state").textContent = (SHARE ? "자료를 불러오지 못했습니다. 인터넷 연결을 확인해 주세요." : "서버에 연결할 수 없습니다. 시작.bat 이 실행 중인지 확인해 주세요."); }
+    fails = 0;
+  } catch (e) {
+    fails++; console.error(e); $("#refresh").disabled = false;
+    $("#state").textContent = !SHARE ? "서버에 연결할 수 없습니다. 시작.bat 이 실행 중인지 확인해 주세요."
+      : !e.net ? `화면을 만드는 중에 오류가 났습니다(${String(e.message).slice(0, 80)})`
+      : navigator.onLine === false ? "인터넷이 끊겨 있습니다. 연결되면 저절로 다시 받습니다."
+      : `자료 받는 곳에 잠시 연결되지 않습니다(${e.net}). 저절로 다시 시도합니다.` + (all.length ? " 지금 보이는 것은 앞서 받은 자료입니다." : "");
+    if (SHARE && !e.net) heal();
+  }
   clearTimeout(timer);
-  if (!document.body.classList.contains("locked")) timer = setTimeout(poll, ruleBusy ? 1500 : wasBusy ? 3000 : SHARE ? 300000 : 30000);
+  if (!document.body.classList.contains("locked")) timer = setTimeout(poll, ruleBusy ? 1500 : wasBusy ? 3000 : !SHARE ? 30000 : fails ? [5000, 15000, 30000, 60000][Math.min(fails, 4) - 1] : 300000);
+}
+if (SHARE) { // 화면을 다시 켜거나 인터넷이 돌아오면 기다리지 않고 바로 확인한다
+  const wake = () => { if (!document.hidden && (fails || Date.now() - polledAt > 60000)) poll(); };
+  document.addEventListener("visibilitychange", wake);
+  for (const x of ["online", "pageshow", "focus"]) addEventListener(x, wake);
 }
 
 /* ---------- 내 정보 ---------- */
@@ -1038,7 +1067,8 @@ function whoOptions() {
     where.length && `${where.map((p) => p.name).join(", ")}: 거주 시·군을 ‘내 정보’에 넣어야 해당지역인지 알 수 있습니다.`].filter(Boolean).join(" ");
 }
 async function loadConfig() { config = await api("/api/config"); whoOptions(); }
-$("#open-config").onclick = () => {
+$("#open-config").onclick = async () => {
+  if (!config) await loadConfig();
   $("#people").replaceChildren(...config.people.map(personFields));
   for (const k of KEYS) { const x = $(`[name=${k}]`); x.value = ""; x.placeholder = config.keys[k] ? "저장됨 (바꿀 때만 입력)" : "없음"; }
   $("#config-error").textContent = "";
@@ -1071,7 +1101,7 @@ $("#refresh").onclick = async () => {
     const was = dataAt; $("#state").textContent = "새 자료 확인 중";
     await api("/api/refresh", {}).catch(() => {}); clearTimeout(timer); await poll();
     if (view === "market") loadMarket();
-    if (status) $("#state").textContent = `${dataAt === was ? "이미 가장 최근 자료입니다" : "새 자료를 불러왔습니다"} · ${status.at.slice(5, 16).replace("T", " ")} 수집`;
+    if (status && !fails) $("#state").textContent = `${dataAt === was ? "이미 가장 최근 자료입니다" : "새 자료를 불러왔습니다"} · ${status.at.slice(5, 16).replace("T", " ")} 수집`;
     $("#refresh").disabled = false; return;
   }
   $("#state").textContent = "수집 중"; await api("/api/refresh", {}).catch(() => {}); wasBusy = true; clearTimeout(timer); timer = setTimeout(poll, 1500); };
@@ -1086,7 +1116,9 @@ let making = false;
 function start() {
   document.body.classList.remove("locked");
   $("#lock").hidden = true;
-  return api("/api/regions").then((j) => { TREE = j.tree; GU = j.gu; cleanRegion(F.region); cleanRegion(N.region); }).then(loadConfig).then(load).then(() => { if (only) $("#list").scrollIntoView(); if (view === "market") loadMarket(); }).then(poll).catch(() => poll());
+  if (SHARE) return poll().then(() => { if (only && ready) $("#list").scrollIntoView(); });
+  ready = false;
+  return boot().then(load).then(() => { if (only) $("#list").scrollIntoView(); if (view === "market") loadMarket(); }).then(poll).catch(() => poll());
 }
 /** 잠기면 화면에 남은 공고와 개인정보도 지운다. */
 function showLock(ready = true) {

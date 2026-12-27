@@ -2,6 +2,7 @@
 /* 공유용 사이트의 저장과 계산. 서버가 없으므로 개인 정보는 이 브라우저에만 남는다.
    밖으로 나가는 값: 직장 위치 글자와 좌표(지도·경로 서비스), 내가 넣은 API 키(그 키를 발급한 서비스). 그 밖은 보내지 않는다. */
 if (window.top !== window.self) document.documentElement.hidden = true; // 다른 사이트가 이 화면을 몰래 끼워 넣지 못하게 한다
+if (!window.structuredClone) window.structuredClone = (x) => JSON.parse(JSON.stringify(x)); // 오래된 아이폰(iOS 15.3 이하)에는 없다
 window.localApi = (() => {
   const NAME = { car: "자차", transit: "대중교통" }, STEPS = ["신청 예정", "신청함", "서류 제출", "발표 대기", "당첨", "예비 당첨", "탈락"];
   const OTHERS = ["filters2", "detail1", "news1", "market1", "policy1", "rules1", "view", "mode", "seen1"];
@@ -13,10 +14,25 @@ window.localApi = (() => {
 
   /* ----- 모아 둔 공개 자료 ----- */
   const files = new Map();
+  /** 휴대폰은 화면이 꺼지거나 와이파이와 LTE 가 바뀔 때 받던 것이 끊긴다. 잠깐 쉬고 다시 받는다 */
+  async function grab(url) {
+    for (let i = 0; ; i++) {
+      const stop = new AbortController(), late = setTimeout(() => stop.abort(), 20000);
+      let bad = "";
+      try {
+        const r = await fetch(url, { cache: i ? "reload" : "no-cache", signal: stop.signal });
+        if (r.status === 404) return null;
+        if (r.ok) return await r.json();
+        bad = `응답 ${r.status}`;
+      } catch { bad = "연결 끊김"; } finally { clearTimeout(late); }
+      if (i === 2) throw Object.assign(new Error("자료를 받는 중에 연결이 끊겼습니다. 잠시 뒤 다시 시도합니다."), { net: bad });
+      await sleep([700, 2500][i]);
+    }
+  }
   function file(name, again) {
     if (again || !files.has(name)) {
-      const got = fetch(`data/${name}.json`, { cache: "no-cache" }).catch(() => { throw new Error("인터넷 연결을 확인해 주세요."); }).then((r) => { if (r.status === 404) return null; if (!r.ok) throw new Error("자료를 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요."); return r.json(); });
-      got.catch(() => files.delete(name)); files.set(name, got);
+      const got = grab(`data/${name}.json`);
+      files.set(name, got); got.catch(() => { if (files.get(name) === got) files.delete(name); });
     }
     return files.get(name);
   }
@@ -248,10 +264,11 @@ window.localApi = (() => {
   /* ----- 화면이 부르는 이름 ----- */
   const routes = {
     "/api/auth": () => ({ ready: true, open: true }),
-    "/api/regions": () => file("regions"), "/api/map": () => fetch("map.json").then((r) => r.json()), "/api/news": () => file("news"), "/api/notices": notices,
+    "/api/regions": () => file("regions"), "/api/map": () => grab("map.json"), "/api/news": () => file("news"), "/api/notices": notices,
     "/api/config": (j) => (j ? saveConfig(j) : { people: people(), keys: { myhome: Boolean(keys().myhome) } }),
     "/api/status": async () => {
-      const s = await file("status", true), was = await (files.get("notices") || Promise.resolve(null));
+      const s = await file("status", true), was = await Promise.resolve(files.get("notices")).catch(() => null);
+      if (!s) throw Object.assign(new Error("수집 상태가 없습니다"), { net: "응답 404" });
       if (was && was.at !== s.at) for (const n of ["notices", "news", "market", "codes", ...[...files.keys()].filter((x) => x.startsWith("m/"))]) files.delete(n);
       return { ...s, today: korea(), busy: tripping, step: tripStep, sources: [...s.sources, ...(tripError ? [{ name: "이동 시간 계산", count: 0, ok_at: null, error: tripError }] : [])] };
     },
