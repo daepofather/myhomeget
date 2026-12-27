@@ -11,6 +11,7 @@ body { -webkit-text-stroke: .2px; margin: 0 auto; max-width: 1240px; padding: 0 
   word-break: keep-all; overflow-wrap: anywhere; }
 h1, h2, h3, p { margin: 0; }
 h1 { white-space: nowrap; font-size: 21px; letter-spacing: -.02em; }
+h1 img { width: 40px; height: 40px; margin-right: 9px; border-radius: 50%; vertical-align: middle; }
 h3 { font-size: 14px; }
 a { color: var(--accent); text-underline-offset: 3px; }
 button, select, input, textarea { font: inherit; color: inherit; }

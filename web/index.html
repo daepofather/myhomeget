@@ -7,8 +7,21 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; connect-src 'self' https://apis.data.go.kr https://nominatim.openstreetmap.org https://router.project-osrm.org">
 <meta name="robots" content="noindex">
 <title>내집마련</title>
-<link rel="icon" href="data:,">
-<link rel="stylesheet" href="style.css?v=9fc4aba44a">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:site_name" content="내집마련">
+<meta property="og:title" content="내집마련">
+<meta property="og:description" content="청약 공고, 정책, 시세를 한곳에서 봅니다.">
+<meta property="og:url" content="https://daepofather.github.io/myhomeget/">
+<meta property="og:image" content="https://daepofather.github.io/myhomeget/og.jpg?v=02e88634fb">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="내집마련 글씨와 골든리트리버 사진">
+<meta name="description" content="청약 공고, 정책, 시세를 한곳에서 봅니다.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="style.css?v=9d4d9a01af">
 </head>
 <body class="locked">
 <form id="lock" hidden>
@@ -22,7 +35,7 @@
 </form>
 
 <header>
-  <h1>내집마련</h1>
+  <h1><img src="icon.png" alt="" width="40" height="40">내집마련</h1>
   <nav aria-label="화면"><button type="button" id="go-board" aria-pressed="true">공고</button><button type="button" id="go-news" aria-pressed="false" hidden>발표</button><button type="button" id="go-policy" aria-pressed="false">정책</button><button type="button" id="go-market" aria-pressed="false">시세</button></nav>
   <p id="state" role="status"></p>
   <button id="refresh">새로고침</button>
