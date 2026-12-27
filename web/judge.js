@@ -161,6 +161,44 @@ window.judge = (() => {
     const more = { loc, score: isPublic ? null : score(p, on), max_area };
     return bad.length ? res("warn", `2순위 (${loc})`, [...bad, ...why], more) : res("ok", `1순위 (${loc})`, why, more);
   }
+  function special(p, n, r, now) {
+    if (!["민간분양", "공공분양", "무순위"].includes(n.kind) || r.level === "no" || !p.sido) return [];
+    const kinds = new Map();
+    for (const u of n.units || []) for (const [k, v] of Object.entries(u.special_by || {})) kinds.set(k, (kinds.get(k) || 0) + v);
+    for (const row of n.schedule || []) for (const x of row.names || []) {
+      const k = x.startsWith("노부모") ? "노부모" : x.startsWith("신생아") ? "신생아" : x;
+      if (["다자녀", "신혼부부", "생애최초", "노부모", "신생아", "청년"].includes(k) && !kinds.has(k)) kinds.set(k, null);
+    }
+    const on = day(n.posted) || day(now), isPublic = n.kind === "공공분양", birth = day(p.birth), wed = day(p.married_on), age = birth ? years(birth, on) : null, kids = p.kids || 0;
+    const out = [...kinds].map(([kind, count]) => {
+      let fit = false, why;
+      if (kind === "신혼부부") {
+        if (p.married && (!wed || years(wed, on) < 7)) { fit = true; why = wed ? "혼인 7년 이내" : "혼인신고일이 7년 이내인지 확인"; }
+        else if (p.engaged && !p.married) { fit = isPublic; why = isPublic ? "결혼 예정(예비신혼부부)" : "민영주택은 혼인신고를 해야 합니다"; }
+        else why = "혼인 7년 이내인 부부 대상";
+      } else if (kind === "생애최초") { fit = p.first ?? null; why = fit ? "세대원 모두 집을 가진 적이 없음. 소득세 5년 납부도 확인" : "세대원 모두 집을 가진 적이 없어야 합니다"; }
+      else if (kind === "신생아") { fit = p.baby ?? null; why = `2세 미만 자녀(임신 포함)${fit ? "" : "가 있어야 합니다"}`; }
+      else if (kind === "다자녀") { fit = none(p.kids) ? null : kids >= 2; why = fit ? `미성년 자녀 ${kids}명` : "미성년 자녀 2명 이상 대상"; }
+      else if (kind === "청년") { fit = p.married ? false : none(age) ? null : age >= 19 && age <= 39; why = `만 19~39세 미혼${fit ? "" : " 대상"}`; }
+      else { fit = null; why = kind === "노부모" ? "만 65세 이상 부모를 3년 이상 모신 무주택 세대주 대상" : "기관의 추천이나 별도 자격이 필요합니다"; }
+      if (p.homeless === false) { fit = false; why = "세대원 모두 무주택이어야 합니다"; }
+      else if (fit && none(p.homeless)) { fit = null; why = "세대원 모두 무주택이어야 합니다"; }
+      return { kind, count, fit, why };
+    });
+    const at = (x) => (x.fit ? 0 : none(x.fit) ? 1 : 2);
+    return out.sort((a, b) => at(a) - at(b));
+  }
+  /** 접수 일정표에서 이 사람이 신청하는 날 */
+  function when(p, n, r) {
+    const find = (who) => (n.schedule || []).find((x) => x.who === who);
+    const row = (/^[12]순위/.test(r.rank) && find(r.rank.slice(0, 3))) || (["ok", "warn"].includes(r.level) && find("일반공급"));
+    if (!row) return null;
+    const days = row.days; let pick;
+    if (r.loc === "해당지역" || days.length === 1) pick = days[0];
+    else if (r.loc === "기타지역") pick = (p.sido === "경기" && days.find((x) => x[0] === "기타경기")) || days[days.length - 1];
+    else pick = ["", days.map((x) => x[1]).sort()[0], days.map((x) => x[2]).sort().pop()];
+    return { who: row.who, start: pick[1], end: pick[2] };
+  }
   function youth(p, age) {
     if (none(age)) return ["생년월일을 입력하면 청년 유형(만 19~39세) 해당 여부를 알려드립니다"];
     const out = [];
@@ -184,5 +222,5 @@ window.judge = (() => {
     }
     return { tier, notes };
   }
-  return { rank, outlook, round };
+  return { rank, outlook, when, special, round };
 })();

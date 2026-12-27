@@ -5,7 +5,7 @@ if (window.top !== window.self) document.documentElement.hidden = true; // 다�
 if (!window.structuredClone) window.structuredClone = (x) => JSON.parse(JSON.stringify(x)); // 오래된 아이폰(iOS 15.3 이하)에는 없다
 window.localApi = (() => {
   const NAME = { car: "자차", transit: "대중교통" }, STEPS = ["신청 예정", "신청함", "서류 제출", "발표 대기", "당첨", "예비 당첨", "탈락"];
-  const OTHERS = ["filters2", "detail1", "news1", "market1", "policy1", "rules1", "view", "mode", "seen1"];
+  const OTHERS = ["filters2", "detail1", "news1", "market1", "policy1", "rules1", "view", "mode", "seen1", "fit1", "hello1"];
   const get = (k, d) => { try { return JSON.parse(localStorage.getItem("home." + k)) ?? d; } catch { return d; } };
   const put = (k, v) => { try { localStorage.setItem("home." + k, JSON.stringify(v)); } catch { throw new Error("이 브라우저에 저장하지 못했습니다. 비공개 창이거나 저장 공간이 찼는지 확인해 주세요."); } };
   const people = () => get("people", [{ name: "본인", mode: "car" }]), keys = () => get("keys", {});
@@ -38,7 +38,7 @@ window.localApi = (() => {
   }
 
   /* ----- 내 정보 ----- */
-  const DATES = ["birth", "married_on", "homeless_since", "account_open", "spouse_account_open"], NUMS = ["payments", "deposit", "dependents", "houses", "family", "own_income", "income", "asset", "car", "cash", "debt"], YES = ["homeless", "householder", "married", "engaged", "won_5y"];
+  const DATES = ["birth", "married_on", "homeless_since", "account_open", "spouse_account_open"], NUMS = ["payments", "deposit", "dependents", "houses", "family", "kids", "own_income", "income", "asset", "car", "cash", "debt"], YES = ["homeless", "householder", "married", "engaged", "won_5y", "first", "baby"];
   function clean(list) {
     if (!Array.isArray(list) || !list.length || list.length > 4) throw new Error("사람 정보 형식이 올바르지 않습니다");
     return list.map((r) => {
@@ -96,7 +96,7 @@ window.localApi = (() => {
       const n = { ...x, status: phase(x, now) }, open = n.status !== "마감";
       n.star = n.ids.some((i) => stars[i]);
       n.mine = n.ids.map((i) => notes[i]).filter(Boolean).sort((a, b) => (a.at < b.at ? 1 : -1))[0] || null;
-      n.people = open ? who.map((p) => { const r = judge.rank(p, x, who.find((q) => q !== p), now); return { name: p.name, ...r, outlook: judge.outlook(r, x.chance) }; }) : [];
+      n.people = open ? who.map((p) => { const r = judge.rank(p, x, who.find((q) => q !== p), now); return { name: p.name, ...r, outlook: judge.outlook(r, x.chance), when: judge.when(p, x, r), special: judge.special(p, x, r, now) }; }) : [];
       n.sites = { ...x.sites, list: x.sites.list.map((s) => ({ ...s, t: who.map((p) => (p.work_at ? trips[tripKey(s, p.work_at, p.mode)] || (p.mode === "transit" ? estimate(straight(s, p.work_at)) : null) : null)) })) };
       return n;
     });
@@ -236,10 +236,16 @@ window.localApi = (() => {
   }
   function summary(rows) {
     const unit = rows.filter(([, d]) => !d[9]).map(([, d]) => d[6] / d[5]);
-    if (!unit.length) return { n: 0, p84: null, order: [], tops: {} };
+    if (!unit.length) return { n: 0, p84: null, order: [], tops: {}, mid: {}, homes: [] };
     const tops = {}, order = []; for (const [k, lo, hi] of SIZES) { const t = ranking(rows, lo, hi); if (t.list.length) { tops[k] = t; order.push(k); } }
-    return { n: unit.length, p84: round(median(unit) * 84), order, tops };
+    const of = (list) => Object.fromEntries(SIZES.map(([k, lo, hi]) => [k, list.filter((d) => d[5] >= lo && d[5] < hi).map((d) => d[6])]).filter((x) => x[1].length).map(([k, v]) => [k, [round(median(v)), v.length]]));
+    const same = new Map(); for (const [, d] of rows) if (!d[9]) { const k = d[0] || [d[2], d[3], d[1]].join("|"); if (!same.has(k)) same.set(k, []); same.get(k).push(d); }
+    const joined = new Map(); for (const v of same.values()) { const k = [v[0][2], v[0][3], v[0][1]].join("|"); joined.set(k, [...(joined.get(k) || []), ...v]); } // 번호가 둘인 한 단지는 합친다
+    const homes = [...joined].map(([k, v]) => [k, v[0][4] || null, v.length, of(v)]).sort((a, b) => b[2] - a[2]);
+    return { n: unit.length, p84: round(median(unit) * 84), order, tops, mid: of(rows.map((x) => x[1]).filter((d) => !d[9])), homes };
   }
+  /** 모든 단지 목록의 한 줄을 대장아파트 목록과 같은 모양으로 */
+  const homeOf = (h, area) => (h ? { key: h[0], name: h[0].split("|").slice(2).join("|"), dong: h[0].split("|")[0], built: h[1], n: h[2], price: h[3][area]?.[0] ?? null } : null);
   function tradesOf(pick, rows) {
     const [dong, jibun] = pick.key.split("|"), name = pick.key.split("|").slice(2).join("|"), same = (d) => d[2] === dong && d[3] === jibun && d[1] === name;
     const seq = new Set(rows.filter(([, d]) => d[0] && same(d)).map(([, d]) => d[0])), mine = rows.filter(([, d]) => seq.has(d[0]) || same(d));
@@ -250,27 +256,32 @@ window.localApi = (() => {
     if (!k) { const m = await file("market"), mine = get("market", {}); const regions = { ...mine, ...m.regions }; return { regions, total: codes.list.length, now: "", note: keys().myhome || Object.keys(m.regions).length ? "" : "nokey" }; }
     const at = codes.list.findIndex((x) => x.k === k), spec = codes.list[at];
     if (!spec) throw new Error("없는 지역입니다");
-    const got = await file(`m/${at}`), size = (tops) => (tops[area] ? area : SIZES.map((x) => x[0]).find((x) => tops[x]) || null), choose = (tops) => { const l = tops[size(tops)]?.list || []; return l.find((t) => t.key === apt) || l[0]; };
+    const got = await file(`m/${at}`), size = (tops) => (tops[area] ? area : SIZES.map((x) => x[0]).find((x) => tops[x]) || null), choose = (tops, homes = []) => { const l = tops[size(tops)]?.list || []; return l.find((t) => t.key === apt) || homeOf(homes.find((h) => h[0] === apt), size(tops)) || l[0]; };
     if (!keys().myhome || got?.months >= 120) { // 모아 둔 10년 치가 있으면 내 키로 다시 받지 않는다
       if (job && job.k !== k) stopJob();
       if (!got) return { k, left: 1, months: 12, tops: {}, n: 0, apt: null, note: "이 지역 시세는 아직 모으지 못했습니다. ‘내 정보’에 내 공공데이터포털 키를 넣으면 바로 볼 수 있습니다." };
-      const { apts, ...rest } = got, pick = choose(got.tops); return { k, ...rest, area: size(got.tops), left: 0, short: got.months < 120, ten: got.months < 120 ? (await file("market"))?.ten || 0 : 0, note: "", apt: pick ? apts[pick.key] : null };
+      const { apts, ...rest } = got, pick = choose(got.tops, got.homes);
+      if (pick && !apts[pick.key]) { // 대장아파트가 아닌 단지는 최근 1년 거래만 싣는다
+        const deals = (await file(`h/${at}`))?.[pick.key] || [];
+        return { k, ...rest, area: size(got.tops), left: 0, months: 12, from: months(12)[11], only: true, note: "", apt: { ...pick, direct: 0, deals } };
+      }
+      return { k, ...rest, area: size(got.tops), left: 0, short: got.months < 120, ten: got.months < 120 ? (await file("market"))?.ten || 0 : 0, note: "", apt: pick ? apts[pick.key] : null };
     }
     const j = await open(k, spec, codes), span = months(120), left = new Set(lack(j, span).map((x) => x[1])).size;
-    if (!j.sum && !lack(j, months(12)).length) { j.sum = summary(deals(j, months(12))); if (j.sum.order.length) put("market", { ...get("market", {}), [k]: { p84: j.sum.p84, n: j.sum.n, top: j.sum.tops[j.sum.order[0]].list[0].name } }); }
-    const sum = j.sum || got || { n: 0, p84: null, tops: {} }, pick = choose(sum.tops), at0 = korea();
-    return { k, at: at0, left, total: 120, months: j.sum ? 120 : got?.months ?? 120, from: j.sum ? span[119] : got?.from ?? span[119], n: sum.n, p84: sum.p84, tops: sum.tops, area: size(sum.tops), note: j.note, apt: pick ? (j.sum ? tradesOf(pick, deals(j, span)) : got.apts[pick.key]) : null };
+    if (!j.sum && !lack(j, months(12)).length) { j.sum = summary(deals(j, months(12))); if (j.sum.order.length) put("market", { ...get("market", {}), [k]: { p84: j.sum.p84, n: j.sum.n, top: j.sum.tops[j.sum.order[0]].list[0].name, mid: j.sum.mid } }); }
+    const sum = j.sum || got || { n: 0, p84: null, tops: {} }, pick = choose(sum.tops, sum.homes), at0 = korea();
+    return { k, at: at0, left, total: 120, months: j.sum ? 120 : got?.months ?? 120, from: j.sum ? span[119] : got?.from ?? span[119], n: sum.n, p84: sum.p84, tops: sum.tops, homes: sum.homes || [], area: size(sum.tops), note: j.note, apt: pick ? (j.sum ? tradesOf(pick, deals(j, span)) : got.apts[pick.key] || { ...pick, direct: 0, deals: (await file(`h/${at}`))?.[pick.key] || [] }) : null };
   }
 
   /* ----- 화면이 부르는 이름 ----- */
   const routes = {
     "/api/auth": () => ({ ready: true, open: true }),
-    "/api/regions": () => file("regions"), "/api/map": () => grab("map.json"), "/api/news": () => file("news"), "/api/notices": notices,
+    "/api/regions": () => file("regions"), "/api/map": () => grab("map.json"), "/api/homes": () => file("homes"), "/api/news": () => file("news"), "/api/notices": notices,
     "/api/config": (j) => (j ? saveConfig(j) : { people: people(), keys: { myhome: Boolean(keys().myhome) } }),
     "/api/status": async () => {
       const s = await file("status", true), was = await Promise.resolve(files.get("notices")).catch(() => null);
       if (!s) throw Object.assign(new Error("수집 상태가 없습니다"), { net: "응답 404" });
-      if (was && was.at !== s.at) for (const n of ["notices", "news", "market", "codes", ...[...files.keys()].filter((x) => x.startsWith("m/"))]) files.delete(n);
+      if (was && was.at !== s.at) for (const n of ["notices", "news", "market", "codes", ...[...files.keys()].filter((x) => /^[mh]\//.test(x) || x === "homes")]) files.delete(n);
       return { ...s, today: korea(), busy: tripping, step: tripStep, sources: [...s.sources, ...(tripError ? [{ name: "이동 시간 계산", count: 0, ok_at: null, error: tripError }] : [])] };
     },
     "/api/refresh": () => { files.clear(); fillTrips(); return { ok: true }; },

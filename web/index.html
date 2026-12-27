@@ -21,7 +21,7 @@
 <meta property="og:image:alt" content="내집마련 글씨와 골든리트리버 사진">
 <meta name="description" content="청약 공고, 정책, 시세를 한곳에서 봅니다.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="stylesheet" href="style.css?v=f0197be8ec">
+<link rel="stylesheet" href="style.css?v=c0931bfc51">
 </head>
 <body class="locked">
 <form id="lock" hidden>
@@ -42,6 +42,16 @@
   <button id="do-lock" hidden>잠그기</button>
   <button id="open-config" class="primary">내 정보</button>
 </header>
+
+<section id="hello" class="top" aria-labelledby="hello-title" hidden>
+  <div class="head"><h2 id="hello-title">청약 공고, 대출, 시세를 내 상황에 맞춰 봅니다</h2><button type="button" id="hello-close">닫기</button></div>
+  <ul>
+    <li><b>공고</b> 전국 분양·임대 공고를 한 시간마다 모으고, 내 순위와 접수일을 알려 줍니다.</li>
+    <li><b>정책</b> 보유 현금과 소득으로 살 수 있는 지역과 받을 수 있는 대출을 계산합니다.</li>
+    <li><b>시세</b> 전국 아파트 실거래가를 지도와 그래프로 보여 줍니다.</li>
+  </ul>
+  <p>회원가입이 없고, 넣은 정보는 이 기기에만 저장됩니다. <button type="button" class="primary" id="hello-info">내 정보 넣기</button></p>
+</section>
 
 <div class="layout" id="news" hidden>
   <aside aria-label="발표 거르기">
@@ -115,11 +125,13 @@
 <div class="layout" id="market" hidden>
   <section aria-labelledby="m-title">
     <div class="head"><h2 id="m-title">전국 지도</h2><button type="button" id="m-back" hidden>전국으로</button></div>
+    <input id="m-text" type="search" autocomplete="off" placeholder="아파트 이름이나 동 검색 (예: 래미안, 잠실동)" aria-label="아파트 이름이나 동 검색">
+    <div id="m-found" aria-live="polite"></div>
     <div id="m-map"><div id="m-svg"></div><div id="m-tip" hidden></div></div>
     <div id="m-key"></div>
     <p id="m-state" role="status"></p>
     <div class="chips" id="m-names" role="group" aria-label="지역"></div>
-    <p class="hint">84㎡ 환산 중위가는 최근 1년 아파트 매매의 전용 1㎡당 가격 가운데 값에 84를 곱한 것입니다. 멀리 떨어진 작은 섬은 지도에서 뺐고, 울릉도는 육지 가까이 옮겨 그렸습니다. 지도: 통계청 SGIS 행정동 경계(공공누리 제1유형)를 가공한 <a href="https://github.com/vuski/admdongkor" target="_blank" rel="noopener noreferrer">vuski/admdongkor</a>(CC BY 4.0)를 단순하게 만든 것입니다.</p>
+    <p class="hint">지도 가격은 최근 1년 전용 84㎡(82~86㎡) 실거래의 중간 가격입니다. 84㎡ 거래가 5건이 안 되는 곳은 전체 거래의 1㎡당 중간 가격에 84를 곱해 어림하고 ‘약’을 붙입니다. 거래가 적은 곳은 한두 건에도 값이 크게 달라집니다. 멀리 떨어진 작은 섬은 지도에서 뺐고, 울릉도는 육지 가까이 옮겨 그렸습니다. 지도: 통계청 SGIS 행정동 경계(공공누리 제1유형)를 가공한 <a href="https://github.com/vuski/admdongkor" target="_blank" rel="noopener noreferrer">vuski/admdongkor</a>(CC BY 4.0)를 단순하게 만든 것입니다.</p>
   </section>
   <section id="m-spot" aria-live="off"></section>
 </div>
@@ -260,9 +272,9 @@
     </div>
   </form>
 </dialog>
-<script src="judge.js?v=858456caa0"></script>
-<script src="local.js?v=ffbc73d43e"></script>
-<script src="app.js?v=5072d6ea48"></script>
-<script src="market.js?v=6b8290a732"></script>
+<script src="judge.js?v=ef1e69b457"></script>
+<script src="local.js?v=c6d1bc3360"></script>
+<script src="app.js?v=067b94fa00"></script>
+<script src="market.js?v=44ebf4e646"></script>
 </body>
 </html>
