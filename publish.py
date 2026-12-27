@@ -103,44 +103,49 @@ def lacks_old(m, k):
     return [t for t in m.lack(k, market.months(120)) if t[1] <= year]
 
 
-def ten_years(m, end):
-    """남는 시간과 하루 한도 안에서 지역마다 10년 치를 채운다. 한 번 받은 지난달은 다시 받지 않는다."""
+def ten_years(m):
+    """10년 치가 없는 지역 하나를 채운다. 할 일이 없거나 하루 한도를 다 썼으면 False. 한 번 받은 지난달은 다시 받지 않는다."""
     order = ("서울", "경기", "인천", "대전", "전북")
+    if m.used() >= market.LIMIT - market.SPARE:
+        return False
     for k in sorted(market.CODES, key=lambda k: (order.index(k.split("|")[0]) if k.split("|")[0] in order else 9, k)):
-        if time.monotonic() >= end or m.used() >= market.LIMIT - market.SPARE:
-            return
         if k not in m.skip and lacks_old(m, k):
             m.now = k
             m.fill(k, market.months(120))
+            return True
+    return False
+
+
+def prices(m, end, old=False):
+    """최근 거래를 맞춘다. old 면 남는 시간에 지난 10년 치도 채운다."""
+    if not m.key():
+        return
+    if not reach("apis.data.go.kr"):                      # 회차마다 서버가 달라 연결되지 않는 때가 있다. 기다리지 않고 다음 회차에 받는다
+        print("시세 쉼: 공공데이터포털에 연결되지 않음", flush=True)
+        return
+    bad = done = 0
+    while bad < 5 and time.monotonic() < end:
+        try:
+            if not (m.turn() or old and ten_years(m)):
+                break
+            bad, done = 0, done + 1
+        except (market.Apply, market.Quota) as e:
+            print("시세 멈춤:", type(e).__name__, flush=True)
+            break
+        except Exception as e:                            # 한 지역이 안 되면 이번에는 건너뛰고 다음 지역을 받는다. 받은 달은 남는다
+            print("시세 건너뜀:", type(e).__name__, str(e)[:60] if isinstance(e, ValueError) else "", flush=True)
+            m.skip.add(m.now)
+            bad += 1
+    print(f"시세 {done}곳 갱신, 10년 치 {sum(not lacks_old(m, k) for k in market.CODES)}곳, 오늘 요청 {m.used()}번", flush=True)
 
 
 def collect(store, m, minutes):
     """정한 시간 안에서 모은다. 한 갈래가 늦어도 모은 데까지 싣는다."""
-    start = time.monotonic()
-    end, w = start + minutes * 60, app.Worker(store)
-
-    def prices():
-        bad = 0
-        if not reach("apis.data.go.kr"):              # 회차마다 서버가 달라 연결되지 않는 때가 있다. 기다리지 않고 다음 회차에 받는다
-            print("시세 쉼: 공공데이터포털에 연결되지 않음", flush=True)
-            return
-        while bad < 5 and app.load_config()["keys"]["myhome"] and time.monotonic() < end:
-            try:
-                if not m.turn():                          # 새 거래부터 맞춘 뒤, 남는 시간에 지난 10년 치를 채운다. 공고가 늦지 않게 8분까지만
-                    ten_years(m, min(end, start + 8 * 60))
-                    break
-                bad = 0
-            except (market.Apply, market.Quota) as e:
-                print("시세 멈춤:", type(e).__name__, flush=True)
-                break
-            except Exception as e:                        # 한 지역이 안 되면 이번에는 건너뛰고 다음 지역을 받는다
-                print("시세 건너뜀:", type(e).__name__, str(e)[:60] if isinstance(e, ValueError) else "", flush=True)
-                m.skip.add(m.now)
-                bad += 1
+    end, w = time.monotonic() + minutes * 60, app.Worker(store)
     # 공고와 발표는 매번(한 시간), 법령 같은 수치 원문은 세 시간에 한 번만 다시 읽는다. run_rules 가 발표도 모은다
     at = rulesup.load(app.RULES).get("at")
     late = not at or (datetime.now() - datetime.fromisoformat(at)).total_seconds() > 2.5 * 3600
-    jobs = [threading.Thread(target=f, daemon=True) for f in (w.run, w.run_rules if late else w.run_news, prices)]
+    jobs = [threading.Thread(target=f, daemon=True) for f in (w.run, w.run_rules if late else w.run_news, lambda: prices(m, end))]
     for j in jobs:
         j.start()
     for j in jobs:
@@ -220,6 +225,7 @@ def main():
     a = argparse.ArgumentParser()
     a.add_argument("--out", default=str(ROOT / "site"))
     a.add_argument("--no-collect", action="store_true")
+    a.add_argument("--prices", action="store_true", help="시세만 받고 화면은 만들지 않는다")
     a.add_argument("--minutes", type=float, default=45)
     a = a.parse_args()
     if os.environ.get("GITHUB_ACTIONS"):
@@ -239,9 +245,12 @@ def main():
     pause = app.DATA / "geo-pause.txt"                 # 지도 서비스가 거절했으면 쉬는 시간을 지킨다
     if pause.exists():
         commute.paused_until = float(pause.read_text(encoding="utf-8"))
-    if not a.no_collect:
-        collect(store, m, a.minutes)
-    export(store, m, Path(a.out))
+    if a.prices:
+        prices(m, time.monotonic() + a.minutes * 60, old=True)
+    else:
+        if not a.no_collect:
+            collect(store, m, a.minutes)
+        export(store, m, Path(a.out))
     with store.lock:
         store.db.commit()
         store.db.execute("pragma wal_checkpoint")
