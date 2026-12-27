@@ -6,6 +6,7 @@ import argparse
 import gzip
 import hashlib
 import json
+import lzma
 import os
 import re
 import shutil
@@ -14,6 +15,7 @@ import socket
 import sqlite3
 import threading
 import time
+import zlib
 from datetime import date, datetime
 from pathlib import Path
 
@@ -85,6 +87,26 @@ def seed(store):
     src.close()
     raw.unlink()
     mark.write_text(tag)
+
+
+def packs(store):
+    """PC 에서 받아 올린 지난 실거래가(trades/*.xz)를 저장소에 없는 달만 넣는다. 한 번 넣은 파일은 다시 읽지 않는다."""
+    mark = app.DATA / "packs-used.txt"
+    seen = set(mark.read_text().split()) if mark.exists() else set()
+    for f in sorted((ROOT / "trades").glob("*.xz")):
+        raw = f.read_bytes()
+        tag = hashlib.sha256(raw).hexdigest()
+        if tag in seen:
+            continue
+        rows = []
+        for line in lzma.decompress(raw).decode().splitlines():
+            code, ym, at, n, deals = json.loads(line)
+            rows.append((code, ym, at, n, zlib.compress(json.dumps(deals, ensure_ascii=False, separators=(",", ":")).encode(), 6)))
+        with store.lock, store.db:
+            store.db.executemany("insert or ignore into trades values(?,?,?,?,?)", rows)
+        seen.add(tag)
+        mark.write_text("\n".join(sorted(seen)))
+        print(f"지난 시세 {f.name}: {len(rows)}달", flush=True)
 
 
 def reach(host):
@@ -187,7 +209,7 @@ def export(store, m, out):
         if not lacks_old(m, k):                               # 지난 10년 치를 모두 받은 지역
             span, ten = market.months(120), ten + 1
         rows = list(m.deals(k, span))
-        over[k] = {"p84": body["p84"], "n": body["n"], "top": (market.first(body)[1] or {}).get("name")}
+        over[k] = market.brief(k, body)
         put(f"m/{i}", {"at": at, "months": len(span), "from": span[-1], **body, "area": market.first(body)[0], "apts": {t["key"]: market.trades_of(t, rows) for v in body["tops"].values() for t in v["list"]}})
     put("market", {"regions": over, "ten": ten})
     src = [dict(zip(("name", "ok_at", "tried_at", "count", "error"), r)) for r in store.q("select name,ok_at,tried_at,count,error from sources order by name") if not MINE.search(r[0])]
@@ -242,6 +264,7 @@ def main():
         signal.signal(s, stop)
     m = market.Market(store, lambda: app.load_config()["keys"]["myhome"])
     seed(store)
+    packs(store)
     pause = app.DATA / "geo-pause.txt"                 # 지도 서비스가 거절했으면 쉬는 시간을 지킨다
     if pause.exists():
         commute.paused_until = float(pause.read_text(encoding="utf-8"))

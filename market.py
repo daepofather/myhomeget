@@ -29,6 +29,9 @@ for _k, _v in {"인천|제물포구": ["28110", "28140"], "인천|영종구": ["
     CODES[_k] = (CODES[_k][0], _v)
 
 
+CENTER = {f"{r['s']}|{r['n']}": r["at"] for r in json.loads((Path(__file__).parent / "web/map.json").read_text(encoding="utf-8"))["regions"]}
+
+
 class Apply(Exception):
     """이 키로 실거래가 API를 아직 신청하지 않았다"""
 
@@ -128,14 +131,20 @@ def summary(deals):
     """최근 1년 거래로 지역 값과 면적별 대장아파트를 정한다. 직거래는 시세와 다를 수 있어 뺀다."""
     unit = [d[6] / d[5] for d in deals if not d[9]]
     if not unit:
-        return {"n": 0, "p84": None, "tops": {}}
+        return {"n": 0, "p84": None, "mid": {}, "tops": {}}
     tops = {k: dict(zip(("need", "list"), ranking(deals, *v))) for k, v in SIZES.items()}
-    return {"n": len(unit), "p84": round(statistics.median(unit) * 84), "tops": {k: v for k, v in tops.items() if v["list"]}}
+    same = {k: [d[6] for d in deals if not d[9] and lo <= d[5] < hi] for k, (lo, hi) in SIZES.items()}
+    return {"n": len(unit), "p84": round(statistics.median(unit) * 84), "mid": {k: [round(statistics.median(v)), len(v)] for k, v in same.items() if v}, "tops": {k: v for k, v in tops.items() if v["list"]}}
 
 
 def first(body):
     """처음 보여 줄 (면적, 단지). 84㎡ 거래가 없는 곳은 다음 면적"""
     return next(((k, v["list"][0]) for k, v in body["tops"].items()), (None, None))
+
+
+def brief(k, body):
+    """지도와 예산 비교에 쓰는 지역 한 줄. mid = {전용면적: [최근 1년 중위가, 거래 수]}, c = 지역 가운데의 [위도, 경도]"""
+    return {"p84": body["p84"], "n": body["n"], "top": (first(body)[1] or {}).get("name"), "mid": body.get("mid", {}), "c": CENTER.get(k)}
 
 
 def trades_of(pick, rows):
@@ -247,12 +256,12 @@ class Market:
     def renew(self):
         """예전 방식으로 고른 대장아파트를 저장된 거래로 다시 고른다."""
         for k, b in self.store.q("select k,body from market"):
-            if "tops" not in json.loads(b) and k in CODES:
+            if not {"tops", "mid"} <= json.loads(b).keys() and k in CODES:
                 self.store.x("update market set body=? where k=?", json.dumps(summary([d for _, d in self.deals(k, months(12))]), ensure_ascii=False), k)
 
     def overview(self):
         got = {k: json.loads(b) for k, b in self.store.q("select k,body from market")}
-        return {"regions": {k: {"p84": v["p84"], "n": v["n"], "top": (first(v)[1] or {}).get("name")} for k, v in got.items() if k in CODES and "tops" in v},
+        return {"regions": {k: brief(k, v) for k, v in got.items() if k in CODES and "tops" in v},
                 "total": len(CODES), "note": self.state(), "now": self.now, "used": self.used()}
 
     def state(self):

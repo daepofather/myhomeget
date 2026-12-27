@@ -134,7 +134,7 @@ def save_config(cfg):
 
 PERSON = {"name": str, "sido": str, "city": str, "birth": "date", "married_on": "date", "homeless_since": "date",
           "account_open": "date", "spouse_account_open": "date", "payments": int, "deposit": int, "dependents": int,
-          "houses": int, "family": int, "own_income": int, "income": int, "asset": int, "car": int, "work": "place", "mode": ("car", "transit"), "homeless": bool, "householder": bool, "married": bool, "engaged": bool, "won_5y": bool}
+          "houses": int, "family": int, "own_income": int, "income": int, "asset": int, "car": int, "cash": int, "debt": int, "work": "place", "mode": ("car", "transit"), "homeless": bool, "householder": bool, "married": bool, "engaged": bool, "won_5y": bool}
 
 
 def valid_people(raw):
