@@ -98,6 +98,37 @@ jobs:
     steps:
       - id: page
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+  # 새 공고를 올린 뒤 남는 시간에 지난 10년 치 시세를 조금씩 채운다. 받은 것은 다음 회차 화면에 나온다
+  prices:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    permissions:
+      contents: read
+    env:
+      TZ: Asia/Seoul
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data
+          key: board-${{ github.run_id }}
+          restore-keys: board-
+      - run: 'pip install --quiet --require-hashes --only-binary=:all: -r requirements.txt'
+      - run: exec python publish.py --prices --minutes 40
+        env:
+          BOARD_KEY: ${{ secrets.BOARD_KEY }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always()
+        with:
+          path: data
+          key: board-${{ github.run_id }}-${{ github.run_attempt }}-prices
   # 60일 동안 저장소에 변화가 없으면 예약 실행이 꺼지므로 한 달에 한 번 표시를 남긴다
   keep:
     if: github.event_name == 'schedule'
