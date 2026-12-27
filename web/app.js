@@ -203,6 +203,44 @@ function dday(n) {
 const typeText = (t) => (t || "").replace(/^0+(?=\d)/, "").replace(/^(\d+)\.(\d*?)0*(?=\D*$)/, (_, a, b) => b ? `${a}.${b}` : a);
 const stat = (label, value, note, empty = "원문 확인") => el("div", { class: "stat" }, el("span", { class: "label" }, label), value ? el("strong", {}, value) : el("span", { class: "none" }, empty), note && el("span", { class: "note" }, note));
 
+/* ---------- 새 공고: 지난번에 본 뒤로 올라온 것 ---------- */
+let cut = "", newOnly = false;
+/** 이 기기에서 여섯 시간 넘게 쉬었다 다시 열면 그 사이 올라온 공고를 새 공고로 본다. 처음 연 기기에서는 최근 사흘 것 */
+function visit() {
+  const s = JSON.parse(localStorage.getItem("seen1") || "{}"), now = Date.now(), last = all.reduce((m, n) => (n.first > m ? n.first : m), s.last || "");
+  if (s.last && now - s.at > 6 * 36e5) s.cut = s.last;
+  cut = s.cut || "";
+  localStorage.setItem("seen1", JSON.stringify({ cut, last, at: now }));
+}
+const isNew = (n) => n.status !== "마감" && Boolean(cut && n.first !== undefined ? n.first > cut : n.new);
+$("#f-new").onclick = () => { newOnly = !newOnly; newOnly ? look("list") : render(); };
+
+/* ---------- 공고 하나만 보는 링크 ---------- */
+const PAGE = SHARE ? location.origin + location.pathname : "https://daepofather.github.io/myhomeget/"; // PC 주소는 다른 사람이 열 수 없다
+const linkOf = (n) => `${PAGE}#n=${encodeURIComponent(n.id)}`;
+let only = "";
+function readLink() {
+  const m = /^#n=(.+)$/.exec(location.hash);
+  try { only = m ? decodeURIComponent(m[1]) : ""; } catch { only = ""; }
+  if (only) opened.add(only);
+}
+function leaveLink() { only = ""; history.replaceState(null, "", location.pathname + location.search); render(); }
+async function send(n, e) {
+  const b = e.currentTarget, url = linkOf(n), was = b.textContent;
+  try {
+    if (navigator.share) { await navigator.share({ title: n.title, text: `${n.title} (${periodText(n)})`, url }); return; }
+    await navigator.clipboard.writeText(url); b.textContent = "링크를 복사했습니다";
+  } catch (err) { if (err.name === "AbortError") return; prompt("이 링크를 복사해 보내 주세요", url); return; }
+  setTimeout(() => { b.textContent = was; }, 3000);
+}
+/** 남은 일정이 있으면 캘린더 파일 링크. 아이폰 사파리는 누르면 바로 캘린더에 넣는 창을 연다. */
+function toCalendar(n) {
+  const left = [["start", "접수 시작"], ["end", "접수 마감"], ["paper", "서류 발표"], ["result", "당첨 발표"]].filter(([k]) => n[k] && n[k] >= today && !(k === "start" && n.start === n.end));
+  if (n.first === undefined || !left.length) return null;
+  return el("p", {}, el("a", { class: "btn", href: SHARE ? `data/ics/${n.id.replace(/[^A-Za-z0-9._-]/g, "-")}.ics` : `/api/ics?id=${encodeURIComponent(n.id)}` }, "캘린더에 추가"),
+    el("span", { class: "hint" }, ` ${left.map((x) => x[1]).join(" · ")}. 전날과 당일 오전 9시에 알림`));
+}
+
 function card(n) {
   const [d1, d2, tone] = dday(n), many = spots(n);
   const t = (b) => b ? [`${b.t.est ? "약 " : ""}${hm(b.t.min)}`, `${b.t.km}km${b.t.est ? " · 추정" : ""}${many > 1 ? ` · ${many}곳 중 가장 가까운 곳` : ""}`] : [null, null, noTrip(n)];
@@ -211,7 +249,7 @@ function card(n) {
     el("summary", {},
       el("div", { class: "dday " + tone }, el("strong", {}, d1), el("span", {}, d2)),
       el("div", { class: "main" },
-        el("div", { class: "kind" }, el("span", { class: "k k" + KINDS.indexOf(n.kind) }, n.kind), n.sub || n.agency, n.new && el("em", {}, "새 공고")),
+        el("div", { class: "kind" }, el("span", { class: "k k" + KINDS.indexOf(n.kind) }, n.kind), n.sub || n.agency, isNew(n) && el("em", {}, "새 공고")),
         el("h2", {}, n.star && el("span", { class: "star", title: "관심 공고" }, "★ "), n.title),
         el("p", { class: "place" }, placeText(n)),
         el("p", { class: "place" }, periodText(n), n.result && ` · 발표 ${md(n.result)}`),
@@ -343,6 +381,7 @@ function body(n) {
         el("h3", {}, "일정"),
         n.schedule.length ? table(["구분", "해당지역", "기타지역"], n.schedule.map((s) => [s[0], s[1] ? md(s[1]) : "-", s[2] ? md(s[2]) : "-"])) : el("p", {}, periodText(n)),
         el("p", {}, [n.posted && `공고 ${md(n.posted)}`, n.paper && `서류 대상자 발표 ${md(n.paper)}`, n.result && `당첨 발표 ${md(n.result)}`, n.move_in && `입주 ${n.move_in}`].filter(Boolean).join(" · ")),
+        toCalendar(n),
         n.read_days && el("p", { class: "hint" }, "접수일이나 발표일 일부는 첨부 공고문에서 자동으로 읽었습니다. 신청 전에 원본으로 확인해 주세요."),
         n.flags && el("p", { class: "hint" }, n.flags))),
     n.people.length > 0 && el("div", { class: "cols" }, n.people.map(personBlock)),
@@ -354,6 +393,7 @@ function body(n) {
     mineBlock(n),
     el("div", { class: "links" },
       el("button", { onclick: () => star(n, !n.star) }, n.star ? "관심 해제" : "관심 공고로 저장"),
+      el("button", { type: "button", onclick: (e) => send(n, e) }, "이 공고 링크 보내기"),
       link(n.url, `${n.agency} 원문 보기`),
       n.also.map((a) => link(a.url, `관련 공고: ${a.title.slice(0, 24)} (${a.agency})`))));
 }
@@ -505,7 +545,7 @@ const whenText = (k) => k === 0 ? "오늘" : k === 1 ? "내일" : k > 0 ? `${k}�
 function jump(x) {
   opened.add(x.n.id);
   if (D.mine !== "") { D.mine = ""; localStorage.setItem("detail1", JSON.stringify(D)); details(); }
-  $("#f-star").checked = false;
+  $("#f-star").checked = newOnly = false; if (only) leaveLink();
   day = x.d; month = day.slice(0, 7);
   look("cal");
   const at = document.querySelector(`#list [data-id="${CSS.escape(x.n.id)}"]`);
@@ -531,11 +571,23 @@ function renderTodo() {
 
 function render() {
   compare(); renderTodo();
-  if (mode === "cal") { if (today) $("#list").replaceChildren(...calendar(visible())); return; }
-  const list = visible(), unsure = list.filter((n) => fit(n) === null).length;
+  $("#board").classList.toggle("solo", Boolean(only)); // 링크로 열면 그 공고만 보여 준다
+  if (only && today) {
+    const n = all.find((x) => x.ids.includes(only));
+    if (n) opened.add(n.id);
+    $("#list").replaceChildren(el("div", { class: "head only" }, el("h2", {}, "링크로 연 공고"), el("button", { type: "button", onclick: leaveLink }, "전체 공고 보기")),
+      n ? card(n) : el("div", { class: "empty" }, "이 공고를 찾지 못했습니다. 정정되었거나 목록에서 빠졌을 수 있습니다."));
+    return;
+  }
+  const found = visible(), fresh = found.filter(isNew);
+  $("#f-new").textContent = `새 공고 ${fresh.length}`;
+  $("#f-new").setAttribute("aria-pressed", String(newOnly));
+  $("#f-new").title = cut ? "지난번에 본 뒤로 올라온 공고" : "최근 사흘 동안 올라온 공고";
+  if (mode === "cal") { if (today) $("#list").replaceChildren(...calendar(newOnly ? fresh : found)); return; }
+  const list = newOnly ? fresh : found, unsure = list.filter((n) => fit(n) === null).length;
   $("#list").replaceChildren(
-    el("p", { class: "count" }, el("strong", {}, `${list.length}건`), " 공고", unsure > 0 && ` · 이 중 ${unsure}건은 자료가 없어 조건에 맞는지 원문 확인 필요`),
-    ...(list.length ? list.map(card) : [el("div", { class: "empty" }, all.length ? (Object.keys(F.region).length ? "조건에 맞는 공고가 없습니다. 지역이나 유형을 더 골라 보세요." : "지역을 하나 이상 골라 주세요.") : "첫 수집 중입니다. 몇 분 뒤 공고가 채워집니다.")]));
+    el("p", { class: "count" }, el("strong", {}, `${list.length}건`), newOnly ? (cut ? ` 새 공고 (${md(cut.slice(0, 10))} ${cut.slice(11, 16)} 이후)` : " 새 공고 (최근 사흘)") : " 공고", unsure > 0 && ` · 이 중 ${unsure}건은 자료가 없어 조건에 맞는지 원문 확인 필요`),
+    ...(list.length ? list.map(card) : [el("div", { class: "empty" }, all.length ? (newOnly ? "고른 조건에 맞는 새 공고가 없습니다." : Object.keys(F.region).length ? "조건에 맞는 공고가 없습니다. 지역이나 유형을 더 골라 보세요." : "지역을 하나 이상 골라 주세요.") : "첫 수집 중입니다. 몇 분 뒤 공고가 채워집니다.")]));
 }
 const chip = (label, on, click, extra) => el("button", { type: "button", class: "chip", "aria-pressed": String(on), onclick: click }, label, extra);
 function filters() {
@@ -893,14 +945,16 @@ if (SHARE) { // 공유용은 정부 발표만 있어 정책 화면 하나로 합
   if (G.from === "gov") G.from = "";
 }
 $("#n-text").oninput = () => { newsMore = 50; renderNews(); };
-show(view);
+readLink();
+addEventListener("hashchange", () => { readLink(); if (only) { show("board"); $("#list").scrollIntoView(); } else render(); });
+show(only ? "board" : view);
 
 /* ---------- 상태 ---------- */
 async function load() {
   loadedAt = Date.now();
   const j = await api("/api/notices");
   all = j.notices; dataAt = j.at; today = j.today; to = j.to; steps = j.steps; useNaver = j.naver; tripOn = Boolean(j.trips);
-  filters(); render();
+  visit(); filters(); render();
 }
 let timer = 0, status = null, loadedAt = 0, dataAt = null;
 /** 위쪽 상태 글은 지금 보는 화면(공고·뉴스)의 수집만 말한다. */
@@ -1010,7 +1064,7 @@ let making = false;
 function start() {
   document.body.classList.remove("locked");
   $("#lock").hidden = true;
-  return api("/api/regions").then((j) => { TREE = j.tree; GU = j.gu; cleanRegion(F.region); cleanRegion(N.region); }).then(loadConfig).then(load).then(() => { if (view === "market") loadMarket(); }).then(poll).catch(() => poll());
+  return api("/api/regions").then((j) => { TREE = j.tree; GU = j.gu; cleanRegion(F.region); cleanRegion(N.region); }).then(loadConfig).then(load).then(() => { if (only) $("#list").scrollIntoView(); if (view === "market") loadMarket(); }).then(poll).catch(() => poll());
 }
 /** 잠기면 화면에 남은 공고와 개인정보도 지운다. */
 function showLock(ready = true) {

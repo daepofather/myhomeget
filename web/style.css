@@ -383,3 +383,11 @@ figure { margin: 18px 0 4px; } figcaption { display: flex; flex-wrap: wrap; gap:
   :root { --bg: #fff; }
   select, textarea, input:not([type=checkbox]) { font-size: 16px !important; }      /* 더 작으면 아이폰이 칸을 누를 때 화면을 확대한다 */
 }
+a.btn { display: inline-block; padding: 9px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); color: var(--ink); text-decoration: none; }
+a.btn:hover { border-color: var(--accent); color: var(--accent); }
+#f-new, #open-compare { white-space: nowrap; }
+#f-new[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.only { margin-bottom: 12px; }
+#list { scroll-margin-top: 12px; }
+.solo { grid-template-columns: minmax(0, 1fr); }
+.solo > aside, .solo #todo, .solo .bar, .solo #active { display: none; }

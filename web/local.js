@@ -4,7 +4,7 @@
 if (window.top !== window.self) document.documentElement.hidden = true; // 다른 사이트가 이 화면을 몰래 끼워 넣지 못하게 한다
 window.localApi = (() => {
   const NAME = { car: "자차", transit: "대중교통" }, STEPS = ["신청 예정", "신청함", "서류 제출", "발표 대기", "당첨", "예비 당첨", "탈락"];
-  const OTHERS = ["filters2", "detail1", "news1", "market1", "policy1", "rules1", "view", "mode"];
+  const OTHERS = ["filters2", "detail1", "news1", "market1", "policy1", "rules1", "view", "mode", "seen1"];
   const get = (k, d) => { try { return JSON.parse(localStorage.getItem("home." + k)) ?? d; } catch { return d; } };
   const put = (k, v) => { try { localStorage.setItem("home." + k, JSON.stringify(v)); } catch { throw new Error("이 브라우저에 저장하지 못했습니다. 비공개 창이거나 저장 공간이 찼는지 확인해 주세요."); } };
   const people = () => get("people", [{ name: "본인", mode: "car" }]), keys = () => get("keys", {});
