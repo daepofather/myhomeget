@@ -322,18 +322,26 @@ dialog details label { margin-top: 10px; }
 #m-map { position: relative; margin: 8px 0; }
 #m-svg svg { display: block; width: 100%; height: auto; max-height: 78vh; }
 .area { outline: none; stroke: var(--card); stroke-width: 1; vector-effect: non-scaling-stroke; cursor: pointer; }
-.q- { fill: var(--tint); background: var(--tint); }
-.q0 { fill: var(--q0); background: var(--q0); } .q1 { fill: var(--q1); background: var(--q1); } .q2 { fill: var(--q2); background: var(--q2); } .q3 { fill: var(--q3); background: var(--q3); } .q4 { fill: var(--q4); background: var(--q4); }
-:root { --q0: #d6e6f8; --q1: #b0cef0; --q2: #86b3e5; --q3: #5b96d6; --q4: #2f76c0; }
+.q- { fill: var(--card); background: var(--card); stroke: var(--line); }
+.q0 { fill: #E8F1FE; background: #E8F1FE; }
+.q1 { fill: #BBD7FD; background: #BBD7FD; }
+.q2 { fill: #94BDF3; background: #94BDF3; }
+.q3 { fill: #6CA2E9; background: #6CA2E9; }
+.q4 { fill: #4387DF; background: #4387DF; }
+.q5 { fill: #176BCD; background: #176BCD; }
+.q6 { fill: #0053AA; background: #0053AA; }
+.q7 { fill: #003D82; background: #003D82; }
+.q8 { fill: #00285B; background: #00285B; }
+.q9 { fill: #00153A; background: #00153A; }
 .edge { fill: none; stroke: var(--accent); stroke-width: 1.2; vector-effect: non-scaling-stroke; pointer-events: none; }
-.edge.on { stroke: var(--ink); stroke-width: 3; }
+.edge.on { stroke: var(--ink); stroke-width: 3; } .edge.halo { stroke: var(--card); stroke-width: 7; }      /* 진한 지역에서도 고른 곳의 테두리가 보이게 */
 .far { fill: var(--fill); stroke: var(--line); vector-effect: non-scaling-stroke; }
 .sido { cursor: pointer; outline: none; } .sido:hover .edge, .sido:focus-visible .edge { stroke: var(--ink); stroke-width: 2.6; }
 .area:focus-visible, .area[tabindex]:hover { outline: none; stroke: var(--ink); stroke-width: 2.4; }
 .names text { fill: var(--ink); stroke: var(--card); paint-order: stroke; stroke-linejoin: round; font-weight: 700; pointer-events: none; }
 .tip, #m-tip { position: absolute; z-index: 3; width: max-content; max-width: 190px; padding: 8px 11px; background: var(--card); border: 1px solid var(--accent); border-radius: 8px; font-size: 14px; pointer-events: none; }
 .tip span, .tip b, #m-tip span, #m-tip b { display: block; }
-#m-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 14px; } .key { display: inline-flex; align-items: center; gap: 5px; } .key i { width: 14px; height: 14px; border-radius: 3px; }
+#m-key { display: grid; grid-template-columns: repeat(auto-fill, minmax(94px, 1fr)); gap: 5px 8px; font-size: 14px; } #m-key b { grid-column: 1 / -1; } .key { display: inline-flex; align-items: center; gap: 5px; } .key { white-space: nowrap; } .key i { width: 16px; height: 16px; border-radius: 3px; border: 1px solid var(--line); }
 #m-spot h3 { font-size: 15px; margin-top: 16px; } .apt h3 { font-size: 18px !important; }
 #m-spot .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } #m-spot .tile strong { font-size: 19px; }
 #m-spot .nudge { margin-top: 12px; } .nudge ol { margin: 8px 0; padding-left: 20px; }

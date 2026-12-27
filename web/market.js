@@ -37,14 +37,11 @@ function goto(sido, k = "") {
   drawMap(); drawSpot(); drawnSpot = ""; loadMarket();
   if (k && matchMedia("(max-width: 900px)").matches) $("#m-spot").scrollIntoView({ behavior: "smooth" });
 }
-/** 값이 있는 지역을 다섯 단계로 나눈다 */
-function steps5() {
-  const v = Object.values(over.regions).map((r) => r.p84).filter(Boolean).sort((a, b) => a - b);
-  return v.length < 10 ? [] : [0.2, 0.4, 0.6, 0.8].map((q) => v[Math.floor(q * v.length)]);
-}
+/** 지도 색은 2억 단위 10단계(만원). 같은 색은 언제나 같은 가격대다. 마지막은 18억 이상 */
+const CUT = [2, 4, 6, 8, 10, 12, 14, 16, 18].map((x) => x * 1e4);
 function drawMap() {
   if (!map || !over) return;
-  const cut = steps5(), val = (r) => over.regions[`${r.s}|${r.n}`]?.p84, cls = (r) => { const v = val(r); return v && cut.length ? "q" + cut.filter((c) => v >= c).length : "q-"; };
+  const val = (r) => over.regions[`${r.s}|${r.n}`]?.p84, cls = (r) => { const v = val(r); return v ? "q" + CUT.filter((c) => v >= c).length : "q-"; };
   const [x0, y0, x1, y1] = M.sido ? map.sido[M.sido].b : map.box, pad = Math.max(x1 - x0, y1 - y0) * 0.04;
   const w = x1 - x0 + 2 * pad, h = y1 - y0 + 2 * pad, unit = Math.max(w, h * 0.85) / 560, font = (matchMedia("(max-width: 640px)").matches ? 24 : 15) * unit;
   const tip = $("#m-tip"), hover = (r) => ({ onpointermove: (e) => { const box = $("#m-map").getBoundingClientRect(), v = val(r);
@@ -58,7 +55,7 @@ function drawMap() {
   } else {
     kids.push(...Object.entries(map.sido).filter(([s]) => s !== M.sido).map(([, s]) => sv("path", { d: s.d, class: "far" })));
     for (const r of inside) { const k = `${r.s}|${r.n}`; kids.push(shape(r, { "aria-label": nameOf(r), "aria-pressed": String(k === M.k), ...pressable(() => goto(r.s, k)) })); }
-    const on = inside.find((r) => `${r.s}|${r.n}` === M.k); if (on) kids.push(sv("path", { d: on.d, class: "edge on" }));
+    const on = inside.find((r) => `${r.s}|${r.n}` === M.k); if (on) kids.push(sv("path", { d: on.d, class: "edge halo" }), sv("path", { d: on.d, class: "edge on" }));
     for (const r of [...inside].sort((a, b) => (b === on) - (a === on) || (b.b[2] - b.b[0]) * (b.b[3] - b.b[1]) - (a.b[2] - a.b[0]) * (a.b[3] - a.b[1]))) labels.push([r.n, ...r.c, 1]);
   }
   const put = [], text = [];
@@ -74,7 +71,7 @@ function drawMap() {
   $("#m-back").hidden = !M.sido;
   $("#m-names").replaceChildren(...(M.sido ? inside.map((r) => { const k = `${r.s}|${r.n}`; return el("button", { type: "button", class: "chip", "aria-pressed": String(k === M.k), onclick: () => goto(r.s, k) }, r.n); })
     : Object.keys(map.sido).map((s) => el("button", { type: "button", class: "chip", onclick: () => goto(s) }, s))));
-  $("#m-key").replaceChildren(...(cut.length ? [el("span", {}, "84㎡ 환산 중위가"), ...["", ...cut].map((c, i) => el("span", { class: "key" }, el("i", { class: "q" + i }), i ? `${shortWon(c)}~` : `~${shortWon(cut[0])}`))] : []));
+  $("#m-key").replaceChildren(el("b", {}, "84㎡ 환산 중위가"), ...[0, ...CUT].map((c, i) => el("span", { class: "key" }, el("i", { class: "q" + i }), i === 0 ? "2억 미만" : i === 9 ? "18억 이상" : `${c / 1e4}~${c / 1e4 + 2}억`)), el("span", { class: "key" }, el("i", { class: "q-" }), "값 없음"));
   const n = Object.keys(over.regions).length;
   $("#m-state").textContent = over.note === "nokey" || over.note === "apply" ? "" : over.note === "quota" ? "오늘 받을 수 있는 횟수를 다 썼습니다. 내일 이어서 받습니다." : over.note ? over.note : n < over.total ? `전국 시세를 채우는 중입니다. ${n}/${over.total}곳` : "";
 }
